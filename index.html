@@ -7,193 +7,62 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #000; color: #fff; font-family: system-ui, sans-serif; }
+    canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; background: #000; touch-action: none; cursor: crosshair; }
 
-    #canvas-wrap {
-      position: fixed;
-      inset: 0;
-      overflow: hidden;
-      background: #000;
-      touch-action: none;
+    .hud {
+      position: fixed; top: 12px; left: 12px; display: flex; gap: 6px; align-items: center;
+      background: rgba(15,15,15,0.85); border: 1px solid #2e2e2e; border-radius: 999px; padding: 5px 8px; z-index: 20;
     }
+    .b {
+      width: 34px; height: 34px; border-radius: 50%; border: 1px solid #333; background: #111; color: #fff;
+      font-size: 15px; display: grid; place-items: center; cursor: pointer;
+    }
+    .b.on { background: #fff; color: #000; border-color: #fff; }
+    .c { font-size: 12px; padding: 0 6px; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 5px; }
+    .d { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; }
+    .d.ok { background: #22c55e; }
 
-    canvas {
-      display: block;
-      position: absolute;
-      top: 0;
-      left: 0;
-      transform-origin: 0 0;
-      background: #000;
-      cursor: crosshair;
+    #drawer {
+      position: fixed; top: 58px; left: 12px; width: min(320px, calc(100vw - 24px)); max-height: 60vh;
+      background: rgba(12,12,12,0.95); border: 1px solid #2e2e2e; border-radius: 14px;
+      display: none; flex-direction: column; overflow: hidden; z-index: 30;
     }
-
-    /* Üst araç çubuğu (metinsiz) */
-    .bar {
-      position: fixed;
-      top: 12px;
-      left: 50%;
-      transform: translateX(-50%);
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      background: rgba(18, 18, 18, 0.85);
-      border: 1px solid #333;
-      border-radius: 999px;
-      padding: 6px 10px;
-      z-index: 20;
-      backdrop-filter: blur(8px);
-    }
-
-    .btn {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      border: 1px solid #333;
-      background: #111;
-      color: #fff;
-      font-size: 16px;
-      display: grid;
-      place-items: center;
-      cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
-    }
-    .btn:hover { background: #222; }
-    .btn.active { background: #fff; color: #000; border-color: #fff; }
-
-    .counter {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 0 8px;
-      font-size: 13px;
-      font-variant-numeric: tabular-nums;
-      color: #ddd;
-    }
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #22c55e;
-      box-shadow: 0 0 8px #22c55e;
-    }
-
-    /* Mesaj kutusu (metinsiz ikonlu panel) */
-    #msg-panel {
-      position: fixed;
-      right: 12px;
-      bottom: 12px;
-      width: min(320px, calc(100vw - 24px));
-      max-height: 55vh;
-      background: rgba(14, 14, 14, 0.92);
-      border: 1px solid #333;
-      border-radius: 16px;
-      display: none;
-      flex-direction: column;
-      overflow: hidden;
-      z-index: 30;
-      backdrop-filter: blur(10px);
-    }
-    #msg-panel.open { display: flex; }
-
-    #msg-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .msg-item {
-      background: #1a1a1a;
-      border: 1px solid #2a2a2a;
-      border-radius: 10px;
-      padding: 8px 10px;
-      font-size: 13px;
-      word-break: break-word;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-    }
-
-    .msg-del {
-      background: transparent;
-      border: none;
-      color: #ef4444;
-      cursor: pointer;
-      font-size: 14px;
-      flex-shrink: 0;
-      padding: 0 2px;
-    }
-
-    .msg-form {
-      display: flex;
-      gap: 6px;
-      padding: 8px;
-      border-top: 1px solid #262626;
-      background: #0c0c0c;
-    }
-    #msg-input {
-      flex: 1;
-      background: #181818;
-      border: 1px solid #333;
-      border-radius: 999px;
-      color: #fff;
-      padding: 8px 12px;
-      font-size: 13px;
-      outline: none;
-    }
-    #msg-input:focus { border-color: #666; }
-
-    #status {
-      position: fixed;
-      left: 12px;
-      bottom: 12px;
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: #eab308;
-      z-index: 25;
-      title: "connection";
-    }
-    #status.ok { background: #22c55e; }
-    #status.err { background: #ef4444; }
+    #drawer.open { display: flex; }
+    #msgs { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .m { background: #1b1b1b; border-radius: 8px; padding: 7px 9px; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; word-break: break-word; }
+    .x { background: none; border: none; color: #f87171; cursor: pointer; font-size: 14px; }
+    #mform { display: flex; gap: 6px; padding: 8px; border-top: 1px solid #262626; }
+    #minp { flex: 1; background: #181818; border: 1px solid #333; border-radius: 999px; color: #fff; padding: 7px 11px; font-size: 13px; outline: none; }
   </style>
 </head>
 <body>
+  <canvas id="c"></canvas>
 
-  <div id="canvas-wrap">
-    <canvas id="board"></canvas>
+  <div class="hud">
+    <span class="d" id="net"></span>
+    <span class="c" id="cnt">0</span>
+    <button class="b on" id="pen" title="Pen">✎</button>
+    <button class="b" id="era" title="Eraser">◯</button>
+    <button class="b" id="zin" title="+">+</button>
+    <button class="b" id="zout" title="-">−</button>
+    <button class="b" id="msgBtn" title="Messages">▤</button>
   </div>
 
-  <div class="bar">
-    <button class="btn active" id="tool-pen" title="Pen">✎</button>
-    <button class="btn" id="tool-eraser" title="Eraser">◯</button>
-    <button class="btn" id="zoom-out" title="Zoom out">−</button>
-    <button class="btn" id="zoom-in" title="Zoom in">+</button>
-    <button class="btn" id="zoom-reset" title="Reset">⟲</button>
-    <button class="btn" id="toggle-msg" title="Messages">▤</button>
-    <div class="counter"><span class="dot"></span><span id="online-count">1</span></div>
-  </div>
-
-  <div id="msg-panel">
-    <div id="msg-list"></div>
-    <form class="msg-form" id="msg-form" autocomplete="off">
-      <input id="msg-input" type="text" maxlength="240" placeholder="···" />
-      <button class="btn" type="submit" style="width:34px;height:34px;">↑</button>
+  <div id="drawer">
+    <div id="msgs"></div>
+    <form id="mform" autocomplete="off">
+      <input id="minp" maxlength="240" placeholder="···" />
+      <button class="b" type="submit">↑</button>
     </form>
   </div>
-
-  <div id="status"></div>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import {
       getDatabase, ref, push, set, remove, onChildAdded, onChildRemoved,
-      onValue, onDisconnect, query, orderByChild, startAt
+      onValue, onDisconnect, serverTimestamp
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-    // >>> BURAYI KENDİ FIREBASE CONFIG BİLGİLERİNLE DOLDUR <<<
     const firebaseConfig = {
       apiKey: "API_KEY",
       authDomain: "PROJECT_ID.firebaseapp.com",
@@ -204,193 +73,184 @@
       appId: "APP_ID"
     };
 
-    const statusEl = document.getElementById("status");
     const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
 
-    // Bağlantı durumu göstergesi
-    onValue(ref(db, ".info/connected"), (snap) => {
-      statusEl.className = snap.val() ? "ok" : "err";
-    });
-
-    // Tarayıcıya özel anonim kimlik
-    let clientId = localStorage.getItem("colt_cid");
-    if (!clientId) {
-      clientId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
-      localStorage.setItem("colt_cid", clientId);
-    }
-
-    // 1) AKTİF KULLANICI SAYACI
-    const onlineRef = ref(db, "online/" + clientId);
-    const allOnlineRef = ref(db, "online");
-    set(onlineRef, Date.now());
-    onDisconnect(onlineRef).remove();
-    onValue(allOnlineRef, (snap) => {
-      const count = snap.exists() ? snap.size : 1;
-      document.getElementById("online-count").textContent = count;
-    });
-
-    // 2) ÇİZİM TUVALİ (Siyah tuval + beyaz kalem + dev silgi + zoom)
-    const canvas = document.getElementById("board");
+    const netEl = document.getElementById("net");
+    const cntEl = document.getElementById("cnt");
+    const canvas = document.getElementById("c");
     const ctx = canvas.getContext("2d");
-    const WORLD_W = 2400;
-    const WORLD_H = 1600;
-    canvas.width = WORLD_W;
-    canvas.height = WORLD_H;
 
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
+    const W = 2400, H = 1600;
+    const world = document.createElement("canvas");
+    world.width = W; world.height = H;
+    const wctx = world.getContext("2d");
+    wctx.fillStyle = "#000";
+    wctx.fillRect(0, 0, W, H);
+    wctx.lineCap = "round";
+    wctx.lineJoin = "round";
 
-    let tool = "pen"; // "pen" | "eraser"
-    let drawing = false;
-    let lastPt = null;
     let scale = 1;
-    let offsetX = (window.innerWidth - WORLD_W) / 2;
-    let offsetY = (window.innerHeight - WORLD_H) / 2;
+    let panX = (window.innerWidth - W) / 2;
+    let panY = (window.innerHeight - H) / 2;
+    let tool = "pen";
 
-    function applyTransform() {
-      canvas.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      render();
     }
-    applyTransform();
-
-    function getWorldPoint(e) {
-      const rect = canvas.getBoundingClientRect();
-      return {
-        x: Math.round((e.clientX - rect.left) / scale),
-        y: Math.round((e.clientY - rect.top) / scale)
-      };
+    function render() {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(panX, panY);
+      ctx.scale(scale, scale);
+      ctx.drawImage(world, 0, 0);
+      ctx.restore();
     }
+    window.addEventListener("resize", resize);
+    resize();
 
-    function drawSegment(seg) {
-      ctx.beginPath();
-      ctx.strokeStyle = seg.t === "e" ? "#000000" : "#ffffff";
-      ctx.lineWidth = seg.t === "e" ? 48 : 3; // Dev silgi: 48px
-      ctx.moveTo(seg.x1, seg.y1);
-      ctx.lineTo(seg.x2, seg.y2);
-      ctx.stroke();
-    }
-
-    const strokesRef = ref(db, "strokes");
-    onChildAdded(strokesRef, (snap) => {
-      const seg = snap.val();
-      if (seg) drawSegment(seg);
+    // Bağlantı & Online Sayacı
+    onValue(ref(db, ".info/connected"), (s) => {
+      netEl.classList.toggle("ok", Boolean(s.val()));
     });
 
-    let lastStrokeAt = 0;
-    function sendSegment(x1, y1, x2, y2) {
-      const now = Date.now();
-      if (now - lastStrokeAt < 18) return; // hafif throttle
-      lastStrokeAt = now;
-      const seg = { x1, y1, x2, y2, t: tool === "eraser" ? "e" : "p", ts: now };
-      drawSegment(seg);
-      push(strokesRef, seg).catch((err) => {
-        console.error("Stroke write error:", err);
-        statusEl.className = "err";
-      });
+    const cid = localStorage.getItem("cid") || (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()));
+    localStorage.setItem("cid", cid);
+
+    const myOnline = ref(db, "online/" + cid);
+    set(myOnline, true);
+    onDisconnect(myOnline).remove();
+    onValue(ref(db, "online"), (s) => {
+      const v = s.val();
+      cntEl.textContent = v ? Object.keys(v).length : 1;
+    });
+
+    // Çizim Senkronizasyonu
+    const strokesRef = ref(db, "strokes");
+    function drawWorld(seg) {
+      wctx.beginPath();
+      wctx.strokeStyle = seg.t === "e" ? "#000" : "#fff";
+      wctx.lineWidth = seg.t === "e" ? 64 : 3;
+      wctx.moveTo(seg.x1, seg.y1);
+      wctx.lineTo(seg.x2, seg.y2);
+      wctx.stroke();
+      render();
     }
+    onChildAdded(strokesRef, (s) => {
+      const seg = s.val();
+      if (seg) drawWorld(seg);
+    });
+
+    function toWorld(clientX, clientY) {
+      return { x: (clientX - panX) / scale, y: (clientY - panY) / scale };
+    }
+
+    let drawing = false, panning = false, last = null, panStart = null;
+    let lastWrite = 0;
 
     canvas.addEventListener("pointerdown", (e) => {
-      drawing = true;
-      lastPt = getWorldPoint(e);
       canvas.setPointerCapture(e.pointerId);
+      if (e.button === 1 || e.shiftKey) {
+        panning = true;
+        panStart = { x: e.clientX - panX, y: e.clientY - panY };
+        return;
+      }
+      drawing = true;
+      last = toWorld(e.clientX, e.clientY);
     });
 
     canvas.addEventListener("pointermove", (e) => {
-      if (!drawing || !lastPt) return;
-      const pt = getWorldPoint(e);
-      sendSegment(lastPt.x, lastPt.y, pt.x, pt.y);
-      lastPt = pt;
-    });
-
-    canvas.addEventListener("pointerup", () => { drawing = false; lastPt = null; });
-    canvas.addEventListener("pointercancel", () => { drawing = false; lastPt = null; });
-
-    // Araç ve Zoom butonları
-    const penBtn = document.getElementById("tool-pen");
-    const eraserBtn = document.getElementById("tool-eraser");
-    penBtn.onclick = () => { tool = "pen"; penBtn.classList.add("active"); eraserBtn.classList.remove("active"); };
-    eraserBtn.onclick = () => { tool = "eraser"; eraserBtn.classList.add("active"); penBtn.classList.remove("active"); };
-
-    document.getElementById("zoom-in").onclick = () => { scale = Math.min(3, +(scale + 0.2).toFixed(2)); applyTransform(); };
-    document.getElementById("zoom-out").onclick = () => { scale = Math.max(0.4, +(scale - 0.2).toFixed(2)); applyTransform(); };
-    document.getElementById("zoom-reset").onclick = () => {
-      scale = 1;
-      offsetX = (window.innerWidth - WORLD_W) / 2;
-      offsetY = (window.innerHeight - WORLD_H) / 2;
-      applyTransform();
-    };
-
-    // 3) ANONİM MESAJ KUTUSU (10 sn silme + 1 hafta TTL + spam koruması)
-    const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-    const DELETE_LIMIT_MS = 10 * 1000;
-    const SPAM_COOLDOWN_MS = 2000;
-    let lastMsgSent = 0;
-
-    const msgPanel = document.getElementById("msg-panel");
-    const msgList = document.getElementById("msg-list");
-    const msgForm = document.getElementById("msg-form");
-    const msgInput = document.getElementById("msg-input");
-
-    document.getElementById("toggle-msg").onclick = () => msgPanel.classList.toggle("open");
-
-    const msgsRef = ref(db, "messages");
-    const recentMsgsQuery = query(msgsRef, orderByChild("ts"), startAt(Date.now() - ONE_WEEK_MS));
-
-    onChildAdded(recentMsgsQuery, (snap) => {
-      const data = snap.val();
-      const key = snap.key;
-      if (!data || !data.text) return;
-
-      // 1 haftadan eskiyse otomatik temizle
-      if (Date.now() - data.ts > ONE_WEEK_MS) {
-        remove(ref(db, "messages/" + key));
+      if (panning && panStart) {
+        panX = e.clientX - panStart.x;
+        panY = e.clientY - panStart.y;
+        render();
         return;
       }
-
-      const item = document.createElement("div");
-      item.className = "msg-item";
-      item.id = "m-" + key;
-
-      const textSpan = document.createElement("span");
-      textSpan.textContent = data.text;
-      item.appendChild(textSpan);
-
-      // Sadece gönderen kişi 10 saniye içinde silebilir
-      if (data.cid === clientId && Date.now() - data.ts <= DELETE_LIMIT_MS) {
-        const delBtn = document.createElement("button");
-        delBtn.className = "msg-del";
-        delBtn.textContent = "×";
-        delBtn.onclick = () => remove(ref(db, "messages/" + key));
-        item.appendChild(delBtn);
-
-        const remaining = DELETE_LIMIT_MS - (Date.now() - data.ts);
-        setTimeout(() => delBtn.remove(), Math.max(0, remaining));
+      if (!drawing || !last) return;
+      const cur = toWorld(e.clientX, e.clientY);
+      const seg = { x1: last.x, y1: last.y, x2: cur.x, y2: cur.y, t: tool === "era" ? "e" : "p" };
+      drawWorld(seg); // anında yerel tepki
+      const now = Date.now();
+      if (now - lastWrite > 12) {
+        lastWrite = now;
+        push(strokesRef, seg).catch((err) => console.error("stroke:", err));
       }
-
-      msgList.appendChild(item);
-      msgList.scrollTop = msgList.scrollHeight;
+      last = cur;
     });
 
-    onChildRemoved(msgsRef, (snap) => {
-      const el = document.getElementById("m-" + snap.key);
+    function stopPointer() { drawing = false; panning = false; last = null; panStart = null; }
+    canvas.addEventListener("pointerup", stopPointer);
+    canvas.addEventListener("pointercancel", stopPointer);
+
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      const next = Math.min(4, Math.max(0.3, scale * factor));
+      panX = e.clientX - ((e.clientX - panX) / scale) * next;
+      panY = e.clientY - ((e.clientY - panY) / scale) * next;
+      scale = next;
+      render();
+    }, { passive: false });
+
+    const penBtn = document.getElementById("pen");
+    const eraBtn = document.getElementById("era");
+    penBtn.onclick = () => { tool = "pen"; penBtn.classList.add("on"); eraBtn.classList.remove("on"); };
+    eraBtn.onclick = () => { tool = "era"; eraBtn.classList.add("on"); penBtn.classList.remove("on"); };
+    document.getElementById("zin").onclick = () => { scale = Math.min(4, scale * 1.2); render(); };
+    document.getElementById("zout").onclick = () => { scale = Math.max(0.3, scale * 0.8); render(); };
+
+    // Mesaj Kutusu (10sn silme + 1 hafta TTL + spam koruması)
+    const drawer = document.getElementById("drawer");
+    const msgsEl = document.getElementById("msgs");
+    const mform = document.getElementById("mform");
+    const minp = document.getElementById("minp");
+    document.getElementById("msgBtn").onclick = () => drawer.classList.toggle("open");
+
+    const msgsRef = ref(db, "messages");
+    const WEEK = 7 * 24 * 60 * 60 * 1000;
+    let lastMsg = 0;
+
+    onChildAdded(msgsRef, (s) => {
+      const m = s.val(), key = s.key;
+      if (!m || !m.text) return;
+      const age = Date.now() - (m.ts || 0);
+      if (m.ts && age > WEEK) { remove(ref(db, "messages/" + key)); return; }
+
+      const row = document.createElement("div");
+      row.className = "m";
+      row.id = "msg-" + key;
+      const span = document.createElement("span");
+      span.textContent = m.text;
+      row.appendChild(span);
+
+      if (m.cid === cid && age <= 10000) {
+        const del = document.createElement("button");
+        del.className = "x";
+        del.textContent = "×";
+        del.onclick = () => remove(ref(db, "messages/" + key));
+        row.appendChild(del);
+        setTimeout(() => del.remove(), Math.max(0, 10000 - age));
+      }
+      msgsEl.appendChild(row);
+      msgsEl.scrollTop = msgsEl.scrollHeight;
+    });
+
+    onChildRemoved(msgsRef, (s) => {
+      const el = document.getElementById("msg-" + s.key);
       if (el) el.remove();
     });
 
-    msgForm.addEventListener("submit", (e) => {
+    mform.addEventListener("submit", (e) => {
       e.preventDefault();
-      const text = msgInput.value.trim();
+      const text = minp.value.trim();
       const now = Date.now();
-      if (!text || text.length > 240) return;
-      if (now - lastMsgSent < SPAM_COOLDOWN_MS) return; // spam koruması
-
-      lastMsgSent = now;
-      msgInput.value = "";
-      push(msgsRef, { text, cid: clientId, ts: now }).catch((err) => {
-        console.error("Message write error:", err);
-        statusEl.className = "err";
-      });
+      if (!text || now - lastMsg < 2000) return;
+      lastMsg = now;
+      minp.value = "";
+      push(msgsRef, { text, cid, ts: now, st: serverTimestamp() }).catch((err) => console.error("msg:", err));
     });
   </script>
 </body>
