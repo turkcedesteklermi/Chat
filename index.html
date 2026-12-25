@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="und" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>◈</title>
+  <style>
+    :root {
+      --bg: #0b0d10;
+      --panel: #12161c;
+      --panel-2: #181d26;
+      --line: #262e3d;
+      --fg: #e6edf7;
+      --muted: #7d889c;
+      --accent: #5eead4;
+      --danger: #f87171;
+      --ok: #4ade80;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+    button { background: var(--panel-2); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: .15s ease; }
+    button:hover { border-color: var(--accent); }
+    button.active { border-color: var(--accent); background: rgba(94,234,212,.14); color: var(--accent); }
+    button.danger { border-color: rgba(248,113,113,.5); color: var(--danger); }
+
+    .app { display: grid; grid-template-rows: 52px 1fr; height: 100vh; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); gap: 10px; }
+    .rooms { display: flex; gap: 6px; }
+    .room-btn { width: 42px; height: 34px; font-weight: 700; font-size: 13px; letter-spacing: .04em; }
+    .presence { display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+
+    .main { display: grid; grid-template-columns: 1fr 220px; height: calc(100vh - 52px); }
+    .chat-col { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
+    .messages { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .msg { max-width: 72%; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-self: flex-start; }
+    .msg.mine { align-self: flex-end; background: var(--panel-2); }
+    .msg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--muted); }
+    .peer-id { font-family: ui-monospace, monospace; letter-spacing: .06em; }
+    .call-1v1 { width: 26px; height: 26px; border-radius: 8px; font-size: 12px; }
+    .msg img { max-width: 320px; max-height: 260px; border-radius: 10px; display: block; object-fit: contain; background: #07080a; }
+    .msg audio { width: 240px; height: 34px; }
+
+    .composer { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--line); }
+    .composer input[type="text"] { flex: 1; height: 40px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; color: var(--fg); padding: 0 12px; outline: none; }
+    .composer input[type="text"]:focus { border-color: var(--accent); }
+    .icon-btn { width: 40px; height: 40px; font-size: 17px; position: relative; }
+    .icon-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+    .peers { background: var(--panel); border-left: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+    .peer-card { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; font-size: 12px; font-family: ui-monospace, monospace; }
+
+    .p2p-modal { position: fixed; inset: 0; background: rgba(6,8,11,.88); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+    .p2p-modal.open { display: flex; }
+    .p2p-box { width: min(860px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .videos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    video { width: 100%; aspect-ratio: 16/9; background: #050709; border-radius: 12px; border: 1px solid var(--line); object-fit: cover; }
+    .p2p-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .p2p-actions { display: flex; gap: 8px; align-items: center; }
+    .p2p-transfers { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .transfer-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+    .progress { width: 110px; height: 6px; background: var(--bg); border-radius: 999px; overflow: hidden; }
+    .progress > i { display: block; height: 100%; background: var(--accent); width: 0%; }
+
+    .incoming { position: fixed; right: 16px; bottom: 72px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 12px; display: none; align-items: center; gap: 10px; z-index: 60; }
+    .incoming.open { display: flex; }
+
+    @media (max-width: 760px) {
+      .main { grid-template-columns: 1fr; }
+      .peers { display: none; }
+      .videos { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="rooms" id="rooms">
+        <button class="room-btn active" data-room="r1">Ⅰ</button>
+        <button class="room-btn" data-room="r2">Ⅱ</button>
+        <button class="room-btn" data-room="r3">Ⅲ</button>
+        <button class="room-btn" data-room="r4">Ⅳ</button>
+        <button class="room-btn" data-room="r5">Ⅴ</button>
+      </div>
+      <div class="presence" title="●">
+        <span class="dot"></span>
+        <span id="onlineCount">0</span>
+      </div>
+    </header>
+
+    <div class="main">
+      <section class="chat-col">
+        <div class="messages" id="messages"></div>
+        <form class="composer" id="composer">
+          <button type="button" class="icon-btn" id="imgBtn" title="▣">
+            ▣
+            <input type="file" id="imgInput" accept="image/*" />
+          </button>
+          <button type="button" class="icon-btn" id="micBtn" title="🎙">🎙</button>
+          <input type="text" id="textInput" autocomplete="off" aria-label="Message" />
+          <button type="submit" class="icon-btn" title="➤">➤</button>
+        </form>
+      </section>
+      <aside class="peers" id="peersList"></aside>
+    </div>
+  </div>
+
+  <div class="incoming" id="incomingBox">
+    <span class="peer-id" id="incomingPeer"></span>
+    <button class="icon-btn active" id="acceptCall">✓</button>
+    <button class="icon-btn danger" id="rejectCall">✕</button>
+  </div>
+
+  <div class="p2p-modal" id="p2pModal">
+    <div class="p2p-box">
+      <div class="videos">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <video id="localVideo" autoplay playsinline muted></video>
+      </div>
+      <div class="p2p-controls">
+        <div class="p2p-actions">
+          <button type="button" class="icon-btn" id="toggleCam">◫</button>
+          <button type="button" class="icon-btn" id="toggleMic">🎙</button>
+          <button type="button" class="icon-btn" id="callPeerBtn">☎</button>
+          <label class="icon-btn" title="⇩">
+            ⇩
+            <input type="file" id="p2pFileInput" accept="video/*,*/*" />
+          </label>
+        </div>
+        <div class="p2p-actions">
+          <span class="peer-id" id="p2pStatus">○</span>
+          <button type="button" class="icon-btn danger" id="closeP2p">✕</button>
+        </div>
+      </div>
+      <div class="p2p-transfers" id="p2pTransfers"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getDatabase, ref, push, set, onValue, onChildAdded, onDisconnect, remove, off
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT.firebaseapp.com",
+      databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+      projectId: "YOUR_PROJECT",
+      storageBucket: "YOUR_PROJECT.appspot.com",
+      messagingSenderId: "000000000000",
+      appId: "1:000000000000:web:000000000000"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    const TTL_MS = 7 * 24 * 60 * 60 * 1000;
+    const BROWSER_KEY = "anon_browser_uid_v1";
+    const TAB_LOCK_KEY = "anon_presence_lock_v1";
+    const TAB_ID = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+    let browserUid = localStorage.getItem(BROWSER_KEY);
+    if (!browserUid) {
+      browserUid = "u_" + crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+      localStorage.setItem(BROWSER_KEY, browserUid);
+    }
+
+    const bc = new BroadcastChannel("anon_presence_channel");
+    let isPresenceLeader = false;
+    let presenceRef = null;
+    let activeRoom = "r1";
+    let messagesRef = null;
+    let renderedIds = new Set();
+    let latestPresenceMap = {};
+
+    function claimLeaderIfFree() {
+      const now = Date.now();
+      const raw = localStorage.getItem(TAB_LOCK_KEY);
+      let lock = null;
+      try { lock = raw ? JSON.parse(raw) : null; } catch {}
+      if (!lock || lock.tabId === TAB_ID || now - lock.ts > 4000) {
+        localStorage.setItem(TAB_LOCK_KEY, JSON.stringify({ tabId: TAB_ID, ts: now }));
+        if (!isPresenceLeader) {
+          isPresenceLeader = true;
+          bindPresence();
+        }
+      }
+    }
+
+    setInterval(() => {
+      if (isPresenceLeader) {
+        localStorage.setItem(TAB_LOCK_KEY, JSON.stringify({ tabId: TAB_ID, ts: Date.now() }));
+      } else {
+        claimLeaderIfFree();
+      }
+      bc.postMessage({ type: "hb", tabId: TAB_ID });
+    }, 1500);
+
+    bc.onmessage = (ev) => {
+      if (ev.data?.type === "hb" && ev.data.tabId !== TAB_ID && isPresenceLeader) {
+        const raw = localStorage.getItem(TAB_LOCK_KEY);
+        const lock = raw ? JSON.parse(raw) : null;
+        if (lock && lock.tabId !== TAB_ID) {
+          isPresenceLeader = false;
+          if (presenceRef) remove(presenceRef).catch(() => {});
+        }
+      }
+    };
+
+    window.addEventListener("beforeunload", () => {
+      if (isPresenceLeader) {
+        localStorage.removeItem(TAB_LOCK_KEY);
+        if (presenceRef) remove(presenceRef).catch(() => {});
+      }
+    });
+
+    function bindPresence() {
+      if (presenceRef) {
+        onDisconnect(presenceRef).cancel().catch(() => {});
+        remove(presenceRef).catch(() => {});
+      }
+      presenceRef = ref(db, `presence/${browserUid}`);
+      set(presenceRef, { room: activeRoom, ts: Date.now() });
+      onDisconnect(presenceRef).remove();
+    }
+
+    onValue(ref(db, "presence"), (snap) => {
+      const val = snap.val() || {};
+      const now = Date.now();
+      const activeUsers = Object.entries(val)
+        .filter(([, v]) => v && now - (v.ts || 0) < 15000)
+        .map(([uid, v]) => ({ uid, room: v.room || "r1" }));
+
+      latestPresenceMap = Object.fromEntries(activeUsers.map(u => [u.uid, u.room]));
+      document.getElementById("onlineCount").textContent = String(activeUsers.length);
+      renderPeers(activeUsers);
+    });
+
+    function renderPeers(users) {
+      const list = document.getElementById("peersList");
+      list.innerHTML = "";
+      for (const u of users) {
+        if (u.uid === browserUid) continue;
+        const card = document.createElement("div");
+        card.className = "peer-card";
+        const span = document.createElement("span");
+        span.textContent = `${u.uid.slice(-6)} · ${u.room.toUpperCase()}`;
+        const btn = document.createElement("button");
+        btn.className = "call-1v1";
+        btn.textContent = "☎";
+        btn.onclick = () => openP2pSession(u.uid, true);
+        card.append(span, btn);
+        list.appendChild(card);
+      }
+    }
+
+    const roomsEl = document.getElementById("rooms");
+    roomsEl.addEventListener("click", (e) => {
+      const btn = e.target.closest(".room-btn");
+      if (!btn) return;
+      document.querySelectorAll(".room-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeRoom = btn.dataset.room;
+      if (isPresenceLeader && presenceRef) {
+        set(presenceRef, { room: activeRoom, ts: Date.now() });
+      }
+      subscribeRoom(activeRoom);
+    });
+
+    function subscribeRoom(roomId) {
+      if (messagesRef) off(messagesRef);
+      renderedIds.clear();
+      document.getElementById("messages").innerHTML = "";
+      messagesRef = ref(db, `rooms/${roomId}/messages`);
+      onChildAdded(messagesRef, (snap) => {
+        const data = snap.val();
+        if (!data || renderedIds.has(snap.key)) return;
+        const ts = data.ts || 0;
+        if (Date.now() - ts > TTL_MS) {
+          remove(ref(db, `rooms/${roomId}/messages/${snap.key}`)).catch(() => {});
+          return;
+        }
+        renderedIds.add(snap.key);
+        appendMessage(data);
+      });
+    }
+
+    function appendMessage(data) {
+      const box = document.getElementById("messages");
+      const msg = document.createElement("div");
+      msg.className = "msg" + (data.sender === browserUid ? " mine" : "");
+
+      const head = document.createElement("div");
+      head.className = "msg-head";
+      const idEl = document.createElement("span");
+      idEl.className = "peer-id";
+      idEl.textContent = data.sender.slice(-6);
+      head.appendChild(idEl);
+
+      if (data.sender !== browserUid) {
+        const callBtn = document.createElement("button");
+        callBtn.className = "call-1v1";
+        callBtn.textContent = "☎";
+        callBtn.onclick = () => openP2pSession(data.sender, true);
+        head.appendChild(callBtn);
+      }
+      msg.appendChild(head);
+
+      if (data.type === "text" && data.text) {
+        const p = document.createElement("div");
+        p.textContent = data.text;
+        msg.appendChild(p);
+      } else if (data.type === "image" && data.dataUrl) {
+        const img = document.createElement("img");
+        img.src = data.dataUrl;
+        img.loading = "lazy";
+        msg.appendChild(img);
+      } else if (data.type === "audio" && data.dataUrl) {
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.src = data.dataUrl;
+        msg.appendChild(audio);
+      }
+
+      box.appendChild(msg);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    document.getElementById("composer").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("textInput");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      await push(ref(db, `rooms/${activeRoom}/messages`), {
+        sender: browserUid,
+        type: "text",
+        text: text.slice(0, 1500),
+        ts: Date.now()
+      });
+    });
+
+    document.getElementById("imgInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = async () => {
+          const maxW = 900;
+          const scale = Math.min(1, maxW / img.width);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL("image/webp", 0.75);
+          await push(ref(db, `rooms/${activeRoom}/messages`), {
+            sender: browserUid,
+            type: "image",
+            dataUrl,
+            ts: Date.now()
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+      e.target.value = "";
+    });
+
+    let mediaRecorder = null;
+    let audioChunks = [];
+    const micBtn = document.getElementById("micBtn");
+    micBtn.addEventListener("click", async () => {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        micBtn.classList.remove("active");
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRecorder = new MediaRecorder(stream);
+        mediaRecorder.ondataavailable = (ev) => audioChunks.push(ev.data);
+        mediaRecorder.onstop = () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(audioChunks, { type: "audio/webm" });
+          const reader = new FileReader();
+          reader.onload = async () => {
+            await push(ref(db, `rooms/${activeRoom}/messages`), {
+              sender: browserUid,
+              type: "audio",
+              dataUrl: reader.result,
+              ts: Date.now()
+            });
+          };
+          reader.readAsDataURL(blob);
+        };
+        mediaRecorder.start();
+        micBtn.classList.add("active");
+      } catch {}
+    });
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ]
+    };
+
+    let p2pPeer = null;
+    let channelId = null;
+    let pc = null;
+    let dataChannel = null;
+    let localStream = null;
+    let camEnabled = false;
+    let micEnabled = false;
+    let pendingSignalOffer = null;
+    let signalRef = null;
+    let incomingFileMeta = null;
+    let incomingChunks = [];
+    let incomingReceived = 0;
+
+    function makeChannelId(a, b) {
+      return [a, b].sort().join("__");
+    }
+
+    async function ensureLocalMedia() {
+      if (localStream) return localStream;
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      } catch {
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch {
+          localStream = new MediaStream();
+        }
+      }
+      localStream.getVideoTracks().forEach(t => (t.enabled = camEnabled));
+      localStream.getAudioTracks().forEach(t => (t.enabled = micEnabled));
+      document.getElementById("localVideo").srcObject = localStream;
+      return localStream;
+    }
+
+    function createPeerConnection() {
+      if (pc) pc.close();
+      pc = new RTCPeerConnection(rtcConfig);
+
+      ensureLocalMedia().then((stream) => {
+        stream.getTracks().forEach(track => pc.addTrack(track, stream));
+      });
+
+      pc.ontrack = (ev) => {
+        document.getElementById("remoteVideo").srcObject = ev.streams[0];
+      };
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate && channelId) {
+          push(ref(db, `signals/${channelId}/candidates`), {
+            from: browserUid,
+            candidate: ev.candidate.toJSON()
+          });
+        }
+      };
+
+      pc.ondatachannel = (ev) => {
+        bindDataChannel(ev.channel);
+      };
+
+      pc.onconnectionstatechange = () => {
+        const st = pc.connectionState;
+        document.getElementById("p2pStatus").textContent =
+          st === "connected" ? "● P2P" : st === "connecting" ? "◐" : "○";
+      };
+    }
+
+    function bindDataChannel(dc) {
+      dataChannel = dc;
+      dataChannel.binaryType = "arraybuffer";
+      dataChannel.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "file-meta") {
+            incomingFileMeta = msg;
+            incomingChunks = [];
+            incomingReceived = 0;
+            createTransferRow(msg.id, msg.name, msg.size, false);
+          } else if (msg.type === "file-end") {
+            const blob = new Blo
