@@ -7,10 +7,8 @@
 <style>
   :root {
     --bg: #07080a;
-    --panel: #0e1014;
     --border: #1d2129;
     --fg: #f3f5f8;
-    --muted: #6e7685;
     --accent: #3b82f6;
     --danger: #ef4444;
     --ok: #10b981;
@@ -27,21 +25,20 @@
   }
   .hud {
     position: fixed; z-index: 20; display: flex; align-items: center; gap: 8px;
-    background: rgba(14,16,20,.82); backdrop-filter: blur(10px);
+    background: rgba(14,16,20,.86); backdrop-filter: blur(10px);
     border: 1px solid var(--border); border-radius: 999px; padding: 6px 10px;
   }
   #top-bar { top: 12px; left: 12px; }
-  #presence { gap: 6px; padding-right: 10px; border-right: 1px solid var(--border); }
+  #presence { display: flex; align-items: center; gap: 6px; padding-right: 10px; border-right: 1px solid var(--border); }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
   #count { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .btn {
     width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border);
     background: #13161c; color: var(--fg); display: grid; place-items: center;
-    cursor: pointer; position: relative; padding: 0;
+    cursor: pointer; position: relative; padding: 0; flex-shrink: 0;
   }
   .btn:active { transform: scale(.94); }
   .btn.active { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg) inset; }
-  .btn.pulse { border-color: var(--accent); animation: pulse 1.2s infinite; }
   .btn.rec { border-color: var(--danger); background: rgba(239,68,68,.2); }
   @keyframes pulse { 0%,100%{box-shadow:0 0 0 0 rgba(59,130,246,.6)} 50%{box-shadow:0 0 0 8px rgba(59,130,246,0)} }
   .swatch-w { width: 14px; height: 14px; border-radius: 50%; background: #fff; }
@@ -70,7 +67,6 @@
     display: flex; flex-direction: column; gap: 8px;
     background: rgba(14,16,20,.88); backdrop-filter: blur(12px);
     border: 1px solid var(--border); border-radius: 20px; padding: 10px;
-    transition: transform .2s ease, opacity .2s ease;
   }
   #chat-drawer.collapsed {
     max-height: none; width: auto; background: transparent;
@@ -142,6 +138,9 @@
   <div id="presence"><span class="dot"></span><span id="count">1</span></div>
   <button id="tool-pen" class="btn active" aria-label="pen"><span class="swatch-w"></span></button>
   <button id="tool-eraser" class="btn" aria-label="eraser"><span class="swatch-e"></span></button>
+  <button id="btn-reset-view" class="btn" aria-label="reset-view">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+  </button>
 </div>
 
 <div id="peer-strip"></div>
@@ -227,85 +226,170 @@ if (!browserId) {
 }
 const tabId = "t_" + Math.random().toString(36).slice(2, 10);
 
+// Sabit dünya tuvali (PC ve mobilde birebir aynı hizalama)
+const WORLD_W = 2400;
+const WORLD_H = 1600;
+const PEN_COLOR = "#ffffff";
+const PEN_SIZE = 3.5;
+const ERASER_COLOR = "#07080a";
+const ERASER_SIZE = 22;
+
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
-const PEN_COLOR = "#ffffff";
-const PEN_SIZE = 3;
-const ERASER_COLOR = "#07080a";
-const ERASER_SIZE = 18;
+const worldCanvas = document.createElement("canvas");
+worldCanvas.width = WORLD_W;
+worldCanvas.height = WORLD_H;
+const wctx = worldCanvas.getContext("2d");
+wctx.fillStyle = ERASER_COLOR;
+wctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-let tool = "pen";
-let drawing = false;
-let lastPt = null;
-const strokesRef = ref(db, "canvas/strokes");
+let cam = { x: 0, y: 0, scale: 1 };
+function resetCamera() {
+  const s = Math.min(window.innerWidth / WORLD_W, window.innerHeight / WORLD_H);
+  cam.scale = Math.max(0.25, Math.min(1, s || 0.5));
+  cam.x = (window.innerWidth - WORLD_W * cam.scale) / 2;
+  cam.y = (window.innerHeight - WORLD_H * cam.scale) / 2;
+  renderView();
+}
 
-function resizeCanvas() {
+function renderView() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const img = canvas.width && canvas.height ? ctx.getImageData(0, 0, canvas.width, canvas.height) : null;
   canvas.width = Math.floor(window.innerWidth * dpr);
   canvas.height = Math.floor(window.innerHeight * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = ERASER_COLOR;
   ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
-  if (img) {
-    const tmp = document.createElement("canvas");
-    tmp.width = img.width; tmp.height = img.height;
-    tmp.getContext("2d").putImageData(img, 0, 0);
-    ctx.drawImage(tmp, 0, 0, window.innerWidth, window.innerHeight);
-  }
-}
-resizeCanvas();
-window.addEventListener("resize", resizeCanvas);
-
-function drawSegment(x1, y1, x2, y2, mode) {
   ctx.save();
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = mode === "eraser" ? ERASER_COLOR : PEN_COLOR;
-  ctx.lineWidth = mode === "eraser" ? ERASER_SIZE : PEN_SIZE;
-  ctx.beginPath();
-  ctx.moveTo(x1 * window.innerWidth, y1 * window.innerHeight);
-  ctx.lineTo(x2 * window.innerWidth, y2 * window.innerHeight);
-  ctx.stroke();
+  ctx.translate(cam.x, cam.y);
+  ctx.scale(cam.scale, cam.scale);
+  ctx.drawImage(worldCanvas, 0, 0);
   ctx.restore();
 }
+window.addEventListener("resize", renderView);
+document.getElementById("btn-reset-view").onclick = resetCamera;
+resetCamera();
 
+function screenToWorld(sx, sy) {
+  return { x: (sx - cam.x) / cam.scale, y: (sy - cam.y) / cam.scale };
+}
+
+function drawWorldSegment(x1, y1, x2, y2, mode) {
+  wctx.save();
+  wctx.lineCap = "round";
+  wctx.lineJoin = "round";
+  wctx.strokeStyle = mode === "eraser" ? ERASER_COLOR : PEN_COLOR;
+  wctx.lineWidth = mode === "eraser" ? ERASER_SIZE : PEN_SIZE;
+  wctx.beginPath();
+  wctx.moveTo(x1, y1);
+  wctx.lineTo(x2, y2);
+  wctx.stroke();
+  wctx.restore();
+  renderView();
+}
+
+let tool = "pen";
 const toolPenBtn = document.getElementById("tool-pen");
 const toolEraserBtn = document.getElementById("tool-eraser");
 toolPenBtn.onclick = () => { tool = "pen"; toolPenBtn.classList.add("active"); toolEraserBtn.classList.remove("active"); };
 toolEraserBtn.onclick = () => { tool = "eraser"; toolEraserBtn.classList.add("active"); toolPenBtn.classList.remove("active"); };
 
-function getNormPt(e) {
-  return { x: e.clientX / window.innerWidth, y: e.clientY / window.innerHeight };
-}
+// Tek parmak çizim + 2 parmak pinch-zoom & pan + fare tekerleği zoom
+const strokesRef = ref(db, "canvas/strokes");
+const pointers = new Map();
+let drawLast = null;
+let gestureState = null;
+
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 
 canvas.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 && e.pointerType === "mouse") return;
-  drawing = true;
-  lastPt = getNormPt(e);
   canvas.setPointerCapture(e.pointerId);
-});
-canvas.addEventListener("pointermove", (e) => {
-  if (!drawing || !lastPt) return;
-  const pt = getNormPt(e);
-  drawSegment(lastPt.x, lastPt.y, pt.x, pt.y, tool);
-  push(strokesRef, { x1: lastPt.x, y1: lastPt.y, x2: pt.x, y2: pt.y, mode: tool, by: browserId });
-  lastPt = pt;
-});
-const endDraw = () => { drawing = false; lastPt = null; };
-canvas.addEventListener("pointerup", endDraw);
-canvas.addEventListener("pointercancel", endDraw);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
+  if (pointers.size === 1 && (e.button === 0 || e.pointerType === "touch")) {
+    drawLast = screenToWorld(e.clientX, e.clientY);
+    gestureState = null;
+  } else if (pointers.size >= 2) {
+    drawLast = null;
+    const pts = [...pointers.values()];
+    gestureState = {
+      d: Math.max(1, dist(pts[0], pts[1])),
+      m: mid(pts[0], pts[1]),
+      scale: cam.scale,
+      x: cam.x,
+      y: cam.y
+    };
+  }
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (pointers.size >= 2 && gestureState) {
+    const pts = [...pointers.values()];
+    const nd = Math.max(1, dist(pts[0], pts[1]));
+    const nm = mid(pts[0], pts[1]);
+    const nextScale = Math.max(0.25, Math.min(4, gestureState.scale * (nd / gestureState.d)));
+    const worldAnchorX = (gestureState.m.x - gestureState.x) / gestureState.scale;
+    const worldAnchorY = (gestureState.m.y - gestureState.y) / gestureState.scale;
+    cam.scale = nextScale;
+    cam.x = nm.x - worldAnchorX * nextScale;
+    cam.y = nm.y - worldAnchorY * nextScale;
+    renderView();
+    return;
+  }
+
+  if (pointers.size === 1 && drawLast) {
+    const pt = screenToWorld(e.clientX, e.clientY);
+    drawWorldSegment(drawLast.x, drawLast.y, pt.x, pt.y, tool);
+    push(strokesRef, { x1: drawLast.x, y1: drawLast.y, x2: pt.x, y2: pt.y, mode: tool, by: browserId });
+    drawLast = pt;
+  }
+});
+
+function releasePointer(e) {
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) gestureState = null;
+  if (pointers.size === 0) drawLast = null;
+}
+canvas.addEventListener("pointerup", releasePointer);
+canvas.addEventListener("pointercancel", releasePointer);
+
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.12 : 0.89;
+  const nextScale = Math.max(0.25, Math.min(4, cam.scale * factor));
+  const wx = (e.clientX - cam.x) / cam.scale;
+  const wy = (e.clientY - cam.y) / cam.scale;
+  cam.scale = nextScale;
+  cam.x = e.clientX - wx * nextScale;
+  cam.y = e.clientY - wy * nextScale;
+  renderView();
+}, { passive: false });
+
+const seenStrokes = new Set();
 onChildAdded(strokesRef, (snap) => {
+  if (seenStrokes.has(snap.key)) return;
+  seenStrokes.add(snap.key);
   const s = snap.val();
   if (!s || s.by === browserId) return;
-  drawSegment(s.x1, s.y1, s.x2, s.y2, s.mode);
+  drawWorldSegment(s.x1, s.y1, s.x2, s.y2, s.mode);
 });
 
+// Online presence + heartbeat (stale kayıtları 45sn sonra yok say)
 const presenceRoot = ref(db, "presence");
 const myTabRef = ref(db, `presence/${browserId}/${tabId}`);
-set(myTabRef, { at: serverTimestamp() });
+function beatPresence() {
+  set(myTabRef, { at: Date.now(), st: serverTimestamp() }).catch(() => {});
+}
+beatPresence();
 onDisconnect(myTabRef).remove();
+const beatTimer = setInterval(beatPresence, 15000);
+window.addEventListener("pagehide", () => {
+  clearInterval(beatTimer);
+  remove(myTabRef).catch(() => {});
+});
 
 const peerStrip = document.getElementById("peer-strip");
 const countEl = document.getElementById("count");
@@ -354,17 +438,24 @@ function renderPeers() {
 
 onValue(presenceRoot, (snap) => {
   onlineBrowsers = new Map();
+  const now = Date.now();
   if (snap.exists()) {
     snap.forEach((bSnap) => {
       const tabs = bSnap.val();
-      const cnt = tabs ? Object.keys(tabs).length : 0;
-      if (cnt > 0) onlineBrowsers.set(bSnap.key, cnt);
+      if (!tabs || typeof tabs !== "object") return;
+      let activeCount = 0;
+      for (const t of Object.values(tabs)) {
+        const last = typeof t?.at === "number" ? t.at : now;
+        if (now - last < 45000) activeCount++;
+      }
+      if (activeCount > 0) onlineBrowsers.set(bSnap.key, activeCount);
     });
   }
-  if (!onlineBrowsers.has(browserId)) onlineBrowsers.set(browserId, 1);
+  onlineBrowsers.set(browserId, Math.max(1, onlineBrowsers.get(browserId) || 1));
   renderPeers();
 });
 
+// Global Chat (append-only)
 const chatRef = query(ref(db, "chat"), limitToLast(60));
 const messagesEl = document.getElementById("messages");
 const drawer = document.getElementById("chat-drawer");
@@ -473,6 +564,7 @@ voiceBtn.onclick = async () => {
   } catch {}
 };
 
+// P2P Özel Sohbet (WebRTC)
 const dmModal = document.getElementById("dm-modal");
 const dmMsgs = document.getElementById("dm-messages");
 const dmMedia = document.getElementById("dm-media");
