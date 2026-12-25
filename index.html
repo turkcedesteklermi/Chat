@@ -18,6 +18,7 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
+      width: 100%;
       height: 100%;
       height: 100dvh;
       background: var(--bg);
@@ -30,13 +31,10 @@
     button.active { border-color: var(--accent); background: rgba(94,234,212,.14); color: var(--accent); }
     button.danger { border-color: rgba(248,113,113,.5); color: var(--danger); }
 
-    .app {
-      display: grid;
-      grid-template-rows: 52px minmax(0, 1fr);
-      height: 100%;
-      height: 100dvh;
-    }
     .topbar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 52px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -44,6 +42,7 @@
       background: var(--panel);
       border-bottom: 1px solid var(--line);
       gap: 10px;
+      z-index: 20;
     }
     .rooms { display: flex; gap: 6px; }
     .room-btn { width: 40px; height: 34px; font-weight: 700; font-size: 13px; letter-spacing: .04em; }
@@ -62,27 +61,25 @@
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 
     .main {
+      position: fixed;
+      top: 52px;
+      bottom: calc(64px + env(safe-area-inset-bottom));
+      left: 0;
+      right: 0;
       display: grid;
       grid-template-columns: minmax(0, 1fr) 220px;
-      min-height: 0;
-      height: 100%;
     }
-    .chat-col {
-      display: grid;
-      grid-template-rows: minmax(0, 1fr) auto;
-      min-width: 0;
-      min-height: 0;
-      height: 100%;
-    }
+    .chat-col { display: flex; flex-direction: column; min-width: 0; height: 100%; }
     .messages {
+      flex: 1;
       overflow-y: auto;
       padding: 14px;
       display: flex;
       flex-direction: column;
       gap: 10px;
-      min-height: 0;
+      -webkit-overflow-scrolling: touch;
     }
-    .msg { max-width: 78%; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-self: flex-start; word-break: break-word; }
+    .msg { max-width: 80%; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-self: flex-start; word-break: break-word; }
     .msg.mine { align-self: flex-end; background: var(--panel-2); }
     .msg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--muted); }
     .peer-id { font-family: ui-monospace, monospace; letter-spacing: .06em; }
@@ -91,13 +88,18 @@
     .msg audio { width: 220px; height: 34px; }
 
     .composer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      min-height: 64px;
       display: flex;
       align-items: center;
       gap: 8px;
       padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
       background: var(--panel);
       border-top: 1px solid var(--line);
-      flex-shrink: 0;
+      z-index: 30;
     }
     .composer input[type="text"] {
       flex: 1;
@@ -130,7 +132,7 @@
     .progress { width: 110px; height: 6px; background: var(--bg); border-radius: 999px; overflow: hidden; }
     .progress > i { display: block; height: 100%; background: var(--accent); width: 0%; }
 
-    .incoming { position: fixed; right: 16px; bottom: 76px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 12px; display: none; align-items: center; gap: 10px; z-index: 60; }
+    .incoming { position: fixed; right: 16px; bottom: 82px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 12px; display: none; align-items: center; gap: 10px; z-index: 60; }
     .incoming.open { display: flex; }
 
     @media (max-width: 760px) {
@@ -141,37 +143,36 @@
   </style>
 </head>
 <body>
-  <div class="app">
-    <header class="topbar">
-      <div class="rooms" id="rooms">
-        <button class="room-btn active" data-room="r1">Ⅰ</button>
-        <button class="room-btn" data-room="r2">Ⅱ</button>
-        <button class="room-btn" data-room="r3">Ⅲ</button>
-        <button class="room-btn" data-room="r4">Ⅳ</button>
-        <button class="room-btn" data-room="r5">Ⅴ</button>
-      </div>
-      <div class="presence" title="●">
-        <span class="dot"></span>
-        <span id="onlineCount">0</span>
-      </div>
-    </header>
-
-    <div class="main">
-      <section class="chat-col">
-        <div class="messages" id="messages"></div>
-        <form class="composer" id="composer">
-          <button type="button" class="icon-btn" id="imgBtn" title="▣">
-            ▣
-            <input type="file" id="imgInput" accept="image/*" />
-          </button>
-          <button type="button" class="icon-btn" id="micBtn" title="🎙">🎙</button>
-          <input type="text" id="textInput" autocomplete="off" aria-label="Message" />
-          <button type="submit" class="icon-btn" title="➤">➤</button>
-        </form>
-      </section>
-      <aside class="peers" id="peersList"></aside>
+  <header class="topbar">
+    <div class="rooms" id="rooms">
+      <button class="room-btn active" data-room="r1">Ⅰ</button>
+      <button class="room-btn" data-room="r2">Ⅱ</button>
+      <button class="room-btn" data-room="r3">Ⅲ</button>
+      <button class="room-btn" data-room="r4">Ⅳ</button>
+      <button class="room-btn" data-room="r5">Ⅴ</button>
     </div>
+    <div class="presence" title="●">
+      <span class="dot"></span>
+      <span id="onlineCount">0</span>
+    </div>
+  </header>
+
+  <div class="main">
+    <section class="chat-col">
+      <div class="messages" id="messages"></div>
+    </section>
+    <aside class="peers" id="peersList"></aside>
   </div>
+
+  <form class="composer" id="composer">
+    <button type="button" class="icon-btn" id="imgBtn" title="▣">
+      ▣
+      <input type="file" id="imgInput" accept="image/*" />
+    </button>
+    <button type="button" class="icon-btn" id="micBtn" title="🎙">🎙</button>
+    <input type="text" id="textInput" autocomplete="off" aria-label="Message" />
+    <button type="submit" class="icon-btn" title="➤">➤</button>
+  </form>
 
   <div class="incoming" id="incomingBox">
     <span class="peer-id" id="incomingPeer"></span>
