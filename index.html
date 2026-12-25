@@ -12,6 +12,7 @@
     --accent: #3b82f6;
     --danger: #ef4444;
     --ok: #10b981;
+    --warn: #f59e0b;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -30,7 +31,9 @@
   }
   #top-bar { top: 12px; left: 12px; }
   #presence { display: flex; align-items: center; gap: 6px; padding-right: 10px; border-right: 1px solid var(--border); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+  .dot.live { background: var(--ok); }
+  .dot.err { background: var(--danger); }
   #count { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .btn {
     width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border);
@@ -135,7 +138,7 @@
 <canvas id="canvas"></canvas>
 
 <div id="top-bar" class="hud">
-  <div id="presence"><span class="dot"></span><span id="count">1</span></div>
+  <div id="presence"><span id="conn-dot" class="dot"></span><span id="count">1</span></div>
   <button id="tool-pen" class="btn active" aria-label="pen"><span class="swatch-w"></span></button>
   <button id="tool-eraser" class="btn" aria-label="eraser"><span class="swatch-e"></span></button>
   <button id="btn-reset-view" class="btn" aria-label="reset-view">
@@ -215,6 +218,7 @@ const firebaseConfig = {
   appId: "YOUR_APP_ID"
 };
 
+const connDot = document.getElementById("conn-dot");
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
 
@@ -226,7 +230,6 @@ if (!browserId) {
 }
 const tabId = "t_" + Math.random().toString(36).slice(2, 10);
 
-// Sabit dünya tuvali (PC ve mobilde birebir aynı hizalama)
 const WORLD_W = 2400;
 const WORLD_H = 1600;
 const PEN_COLOR = "#ffffff";
@@ -293,8 +296,7 @@ const toolEraserBtn = document.getElementById("tool-eraser");
 toolPenBtn.onclick = () => { tool = "pen"; toolPenBtn.classList.add("active"); toolEraserBtn.classList.remove("active"); };
 toolEraserBtn.onclick = () => { tool = "eraser"; toolEraserBtn.classList.add("active"); toolPenBtn.classList.remove("active"); };
 
-// Tek parmak çizim + 2 parmak pinch-zoom & pan + fare tekerleği zoom
-const strokesRef = ref(db, "canvas/strokes");
+const strokesRef = query(ref(db, "canvas/strokes"), limitToLast(5000));
 const pointers = new Map();
 let drawLast = null;
 let gestureState = null;
@@ -305,7 +307,6 @@ function mid(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
 canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
   if (pointers.size === 1 && (e.button === 0 || e.pointerType === "touch")) {
     drawLast = screenToWorld(e.clientX, e.clientY);
     gestureState = null;
@@ -325,7 +326,6 @@ canvas.addEventListener("pointerdown", (e) => {
 canvas.addEventListener("pointermove", (e) => {
   if (!pointers.has(e.pointerId)) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
   if (pointers.size >= 2 && gestureState) {
     const pts = [...pointers.values()];
     const nd = Math.max(1, dist(pts[0], pts[1]));
@@ -339,11 +339,11 @@ canvas.addEventListener("pointermove", (e) => {
     renderView();
     return;
   }
-
   if (pointers.size === 1 && drawLast) {
     const pt = screenToWorld(e.clientX, e.clientY);
     drawWorldSegment(drawLast.x, drawLast.y, pt.x, pt.y, tool);
-    push(strokesRef, { x1: drawLast.x, y1: drawLast.y, x2: pt.x, y2: pt.y, mode: tool, by: browserId });
+    push(ref(db, "canvas/strokes"), { x1: drawLast.x, y1: drawLast.y, x2: pt.x, y2: pt.y, mode: tool, by: browserId })
+      .catch(() => connDot.classList.add("err"));
     drawLast = pt;
   }
 });
@@ -373,23 +373,27 @@ onChildAdded(strokesRef, (snap) => {
   if (seenStrokes.has(snap.key)) return;
   seenStrokes.add(snap.key);
   const s = snap.val();
-  if (!s || s.by === browserId) return;
+  if (!s) return;
   drawWorldSegment(s.x1, s.y1, s.x2, s.y2, s.mode);
 });
 
-// Online presence + heartbeat (stale kayıtları 45sn sonra yok say)
 const presenceRoot = ref(db, "presence");
 const myTabRef = ref(db, `presence/${browserId}/${tabId}`);
-function beatPresence() {
-  set(myTabRef, { at: Date.now(), st: serverTimestamp() }).catch(() => {});
-}
-beatPresence();
-onDisconnect(myTabRef).remove();
-const beatTimer = setInterval(beatPresence, 15000);
-window.addEventListener("pagehide", () => {
-  clearInterval(beatTimer);
-  remove(myTabRef).catch(() => {});
+const connRef = ref(db, ".info/connected");
+
+onValue(connRef, (snap) => {
+  const connected = Boolean(snap.val());
+  connDot.classList.toggle("live", connected);
+  if (connected) {
+    connDot.classList.remove("err");
+    onDisconnect(myTabRef).remove().catch(() => {});
+    set(myTabRef, { at: Date.now(), st: serverTimestamp() }).catch(() => connDot.classList.add("err"));
+  }
 });
+
+setInterval(() => {
+  set(myTabRef, { at: Date.now(), st: serverTimestamp() }).catch(() => {});
+}, 15000);
 
 const peerStrip = document.getElementById("peer-strip");
 const countEl = document.getElementById("count");
@@ -411,7 +415,7 @@ function renderPeers() {
     const chip = document.createElement("div");
     chip.className = "peer-chip" + (incomingInvites.has(pid) ? " incoming" : "");
     const dot = document.createElement("span");
-    dot.className = "dot";
+    dot.className = "dot live";
     chip.appendChild(dot);
 
     if (incomingInvites.has(pid)) {
@@ -446,7 +450,7 @@ onValue(presenceRoot, (snap) => {
       let activeCount = 0;
       for (const t of Object.values(tabs)) {
         const last = typeof t?.at === "number" ? t.at : now;
-        if (now - last < 45000) activeCount++;
+        if (now - last < 90000) activeCount++;
       }
       if (activeCount > 0) onlineBrowsers.set(bSnap.key, activeCount);
     });
@@ -455,8 +459,7 @@ onValue(presenceRoot, (snap) => {
   renderPeers();
 });
 
-// Global Chat (append-only)
-const chatRef = query(ref(db, "chat"), limitToLast(60));
+const chatRef = query(ref(db, "chat"), limitToLast(100));
 const messagesEl = document.getElementById("messages");
 const drawer = document.getElementById("chat-drawer");
 document.getElementById("toggle-chat").onclick = () => drawer.classList.toggle("collapsed");
@@ -508,7 +511,8 @@ const textIn = document.getElementById("text-in");
 function sendGlobalText() {
   const v = textIn.value.trim();
   if (!v) return;
-  push(ref(db, "chat"), { type: "text", data: v, by: browserId, at: serverTimestamp() });
+  push(ref(db, "chat"), { type: "text", data: v, by: browserId, at: serverTimestamp() })
+    .catch(() => connDot.classList.add("err"));
   textIn.value = "";
 }
 document.getElementById("btn-send").onclick = sendGlobalText;
@@ -528,7 +532,8 @@ document.getElementById("img-in").addEventListener("change", (e) => {
       c.height = Math.round(img.height * scale);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       const dataUrl = c.toDataURL("image/jpeg", 0.72);
-      push(ref(db, "chat"), { type: "image", data: dataUrl, by: browserId, at: serverTimestamp() });
+      push(ref(db, "chat"), { type: "image", data: dataUrl, by: browserId, at: serverTimestamp() })
+        .catch(() => connDot.classList.add("err"));
     };
     img.src = reader.result;
   };
@@ -555,7 +560,8 @@ voiceBtn.onclick = async () => {
       const blob = new Blob(recChunks, { type: mediaRec.mimeType || "audio/webm" });
       const reader = new FileReader();
       reader.onload = () => {
-        push(ref(db, "chat"), { type: "audio", data: reader.result, by: browserId, at: serverTimestamp() });
+        push(ref(db, "chat"), { type: "audio", data: reader.result, by: browserId, at: serverTimestamp() })
+          .catch(() => connDot.classList.add("err"));
       };
       reader.readAsDataURL(blob);
     };
@@ -564,7 +570,6 @@ voiceBtn.onclick = async () => {
   } catch {}
 };
 
-// P2P Özel Sohbet (WebRTC)
 const dmModal = document.getElementById("dm-modal");
 const dmMsgs = document.getElementById("dm-messages");
 const dmMedia = document.getElementById("dm-media");
