@@ -213,13 +213,14 @@
 
 <script>
 const firebaseConfig = {
-  apiKey: "API_KEY",
+  apiKey: "AIzaSyBS8e_XrMJ4-cqqZau0p-5JisISe8sCZdM",
   authDomain: "chat-2de91.firebaseapp.com",
   databaseURL: "https://chat-2de91-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "chat-2de91",
-  storageBucket: "chat-2de91.appspot.com",
-  messagingSenderId: "SENDER_ID",
-  appId: "APP_ID"
+  storageBucket: "chat-2de91.firebasestorage.app",
+  messagingSenderId: "300119946810",
+  appId: "1:300119946810:web:cc5b338de9d36b73432703",
+  measurementId: "G-1F6VDGK9S1"
 };
 
 const dotEl = document.getElementById('conn-dot');
@@ -272,14 +273,9 @@ try {
   if (typeof firebase === 'undefined') {
     throw new Error('SDK_BLOCKED');
   }
-  if (!firebaseConfig.apiKey || firebaseConfig.apiKey === 'API_KEY') {
-    setConnState('err');
-    showError('CFG_API_KEY');
-  } else {
-    const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
-    db = firebase.database(app);
-    setConnState('wait');
-  }
+  const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
+  db = firebase.database(app);
+  setConnState('wait');
 } catch (err) {
   setConnState('err');
   showError(err.message || 'INIT_ERR');
