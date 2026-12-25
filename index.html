@@ -2,7 +2,7 @@
 <html lang="und" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>◈</title>
   <style>
     :root {
@@ -17,34 +17,102 @@
       --ok: #4ade80;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; background: var(--bg); color: var(--fg); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+    html, body {
+      height: 100%;
+      height: 100dvh;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
     button { background: var(--panel-2); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: .15s ease; }
     button:hover { border-color: var(--accent); }
     button.active { border-color: var(--accent); background: rgba(94,234,212,.14); color: var(--accent); }
     button.danger { border-color: rgba(248,113,113,.5); color: var(--danger); }
 
-    .app { display: grid; grid-template-rows: 52px 1fr; height: 100vh; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); gap: 10px; }
+    .app {
+      display: grid;
+      grid-template-rows: 52px minmax(0, 1fr);
+      height: 100%;
+      height: 100dvh;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+      gap: 10px;
+    }
     .rooms { display: flex; gap: 6px; }
-    .room-btn { width: 42px; height: 34px; font-weight: 700; font-size: 13px; letter-spacing: .04em; }
-    .presence { display: flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .room-btn { width: 40px; height: 34px; font-weight: 700; font-size: 13px; letter-spacing: .04em; }
+    .presence {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 
-    .main { display: grid; grid-template-columns: 1fr 220px; height: calc(100vh - 52px); }
-    .chat-col { display: grid; grid-template-rows: 1fr auto; min-width: 0; }
-    .messages { overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-    .msg { max-width: 72%; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-self: flex-start; }
+    .main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 220px;
+      min-height: 0;
+      height: 100%;
+    }
+    .chat-col {
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+      min-width: 0;
+      min-height: 0;
+      height: 100%;
+    }
+    .messages {
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+    .msg { max-width: 78%; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; align-self: flex-start; word-break: break-word; }
     .msg.mine { align-self: flex-end; background: var(--panel-2); }
     .msg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11px; color: var(--muted); }
     .peer-id { font-family: ui-monospace, monospace; letter-spacing: .06em; }
     .call-1v1 { width: 26px; height: 26px; border-radius: 8px; font-size: 12px; }
-    .msg img { max-width: 320px; max-height: 260px; border-radius: 10px; display: block; object-fit: contain; background: #07080a; }
-    .msg audio { width: 240px; height: 34px; }
+    .msg img { max-width: 300px; max-height: 240px; border-radius: 10px; display: block; object-fit: contain; background: #07080a; }
+    .msg audio { width: 220px; height: 34px; }
 
-    .composer { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--panel); border-top: 1px solid var(--line); }
-    .composer input[type="text"] { flex: 1; height: 40px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; color: var(--fg); padding: 0 12px; outline: none; }
+    .composer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      background: var(--panel);
+      border-top: 1px solid var(--line);
+      flex-shrink: 0;
+    }
+    .composer input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      height: 42px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      color: var(--fg);
+      padding: 0 12px;
+      outline: none;
+      font-size: 16px;
+    }
     .composer input[type="text"]:focus { border-color: var(--accent); }
-    .icon-btn { width: 40px; height: 40px; font-size: 17px; position: relative; }
+    .icon-btn { width: 42px; height: 42px; font-size: 17px; position: relative; flex-shrink: 0; }
     .icon-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
     .peers { background: var(--panel); border-left: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
@@ -62,11 +130,11 @@
     .progress { width: 110px; height: 6px; background: var(--bg); border-radius: 999px; overflow: hidden; }
     .progress > i { display: block; height: 100%; background: var(--accent); width: 0%; }
 
-    .incoming { position: fixed; right: 16px; bottom: 72px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 12px; display: none; align-items: center; gap: 10px; z-index: 60; }
+    .incoming { position: fixed; right: 16px; bottom: 76px; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 12px; display: none; align-items: center; gap: 10px; z-index: 60; }
     .incoming.open { display: flex; }
 
     @media (max-width: 760px) {
-      .main { grid-template-columns: 1fr; }
+      .main { grid-template-columns: minmax(0, 1fr); }
       .peers { display: none; }
       .videos { grid-template-columns: 1fr; }
     }
@@ -172,7 +240,6 @@
     let activeRoom = "r1";
     let messagesRef = null;
     let renderedIds = new Set();
-    let latestPresenceMap = {};
 
     function claimLeaderIfFree() {
       const now = Date.now();
@@ -232,7 +299,6 @@
         .filter(([, v]) => v && now - (v.ts || 0) < 15000)
         .map(([uid, v]) => ({ uid, room: v.room || "r1" }));
 
-      latestPresenceMap = Object.fromEntries(activeUsers.map(u => [u.uid, u.room]));
       document.getElementById("onlineCount").textContent = String(activeUsers.length);
       renderPeers(activeUsers);
     });
@@ -486,4 +552,206 @@
             incomingReceived = 0;
             createTransferRow(msg.id, msg.name, msg.size, false);
           } else if (msg.type === "file-end") {
-            const blob = new Blo
+            const blob = new Blob(incomingChunks, { type: incomingFileMeta?.mime || "application/octet-stream" });
+            const url = URL.createObjectURL(blob);
+            completeTransferRow(msg.id, url, incomingFileMeta?.name || "file");
+          }
+        } else {
+          incomingChunks.push(ev.data);
+          incomingReceived += ev.data.byteLength;
+          if (incomingFileMeta) {
+            const pct = Math.min(100, Math.round((incomingReceived / incomingFileMeta.size) * 100));
+            updateTransferProgress(incomingFileMeta.id, pct);
+          }
+        }
+      };
+    }
+
+    function openP2pSession(peerUid, isCaller) {
+      p2pPeer = peerUid;
+      channelId = makeChannelId(browserUid, peerUid);
+      camEnabled = false;
+      micEnabled = false;
+      document.getElementById("toggleCam").classList.remove("active");
+      document.getElementById("toggleMic").classList.remove("active");
+      document.getElementById("p2pModal").classList.add("open");
+      document.getElementById("p2pStatus").textContent = "◐";
+
+      createPeerConnection();
+      listenSignals();
+
+      if (isCaller) {
+        startOffer();
+      }
+    }
+
+    async function startOffer() {
+      const dc = pc.createDataChannel("p2p-transfer");
+      bindDataChannel(dc);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await set(ref(db, `signals/${channelId}/offer`), {
+        from: browserUid,
+        sdp: offer
+      });
+    }
+
+    function listenSignals() {
+      if (signalRef) off(signalRef);
+      signalRef = ref(db, `signals/${channelId}`);
+      onValue(signalRef, async (snap) => {
+        const val = snap.val();
+        if (!val || !pc) return;
+
+        if (val.answer && val.answer.from !== browserUid && !pc.currentRemoteDescription) {
+          await pc.setRemoteDescription(new RTCSessionDescription(val.answer.sdp));
+        }
+        if (val.candidates) {
+          for (const [k, c] of Object.entries(val.candidates)) {
+            if (c.from !== browserUid && pc.remoteDescription) {
+              try { await pc.addIceCandidate(new RTCIceCandidate(c.candidate)); } catch {}
+              remove(ref(db, `signals/${channelId}/candidates/${k}`)).catch(() => {});
+            }
+          }
+        }
+      });
+    }
+
+    onValue(ref(db, "signals"), (snap) => {
+      const all = snap.val() || {};
+      for (const [chId, data] of Object.entries(all)) {
+        if (!data?.offer || data.offer.from === browserUid) continue;
+        const parts = chId.split("__");
+        if (!parts.includes(browserUid)) continue;
+        if (p2pPeer) continue;
+        pendingSignalOffer = { chId, offer: data.offer };
+        document.getElementById("incomingPeer").textContent = data.offer.from.slice(-6);
+        document.getElementById("incomingBox").classList.add("open");
+      }
+    });
+
+    document.getElementById("acceptCall").addEventListener("click", async () => {
+      if (!pendingSignalOffer) return;
+      const { chId, offer } = pendingSignalOffer;
+      pendingSignalOffer = null;
+      document.getElementById("incomingBox").classList.remove("open");
+
+      p2pPeer = offer.from;
+      channelId = chId;
+      camEnabled = false;
+      micEnabled = false;
+      document.getElementById("toggleCam").classList.remove("active");
+      document.getElementById("toggleMic").classList.remove("active");
+      document.getElementById("p2pModal").classList.add("open");
+
+      createPeerConnection();
+      listenSignals();
+      await pc.setRemoteDescription(new RTCSessionDescription(offer.sdp));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await set(ref(db, `signals/${channelId}/answer`), {
+        from: browserUid,
+        sdp: answer
+      });
+    });
+
+    document.getElementById("rejectCall").addEventListener("click", () => {
+      if (pendingSignalOffer) {
+        remove(ref(db, `signals/${pendingSignalOffer.chId}`)).catch(() => {});
+        pendingSignalOffer = null;
+      }
+      document.getElementById("incomingBox").classList.remove("open");
+    });
+
+    document.getElementById("callPeerBtn").addEventListener("click", () => {
+      if (p2pPeer) startOffer();
+    });
+
+    document.getElementById("toggleCam").addEventListener("click", async (e) => {
+      const stream = await ensureLocalMedia();
+      camEnabled = !camEnabled;
+      stream.getVideoTracks().forEach(t => (t.enabled = camEnabled));
+      e.currentTarget.classList.toggle("active", camEnabled);
+    });
+
+    document.getElementById("toggleMic").addEventListener("click", async (e) => {
+      const stream = await ensureLocalMedia();
+      micEnabled = !micEnabled;
+      stream.getAudioTracks().forEach(t => (t.enabled = micEnabled));
+      e.currentTarget.classList.toggle("active", micEnabled);
+    });
+
+    document.getElementById("p2pFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file || !dataChannel || dataChannel.readyState !== "open") return;
+      const id = "f_" + Math.random().toString(36).slice(2, 8);
+      createTransferRow(id, file.name, file.size, true);
+
+      dataChannel.send(JSON.stringify({
+        type: "file-meta",
+        id,
+        name: file.name,
+        size: file.size,
+        mime: file.type || "application/octet-stream"
+      }));
+
+      const chunkSize = 64 * 1024;
+      let offset = 0;
+      while (offset < file.size) {
+        const slice = file.slice(offset, offset + chunkSize);
+        const buf = await slice.arrayBuffer();
+        while (dataChannel.bufferedAmount > 4 * 1024 * 1024) {
+          await new Promise(r => setTimeout(r, 50));
+        }
+        dataChannel.send(buf);
+        offset += buf.byteLength;
+        updateTransferProgress(id, Math.round((offset / file.size) * 100));
+      }
+      dataChannel.send(JSON.stringify({ type: "file-end", id }));
+      e.target.value = "";
+    });
+
+    function createTransferRow(id, name, size, outgoing) {
+      const row = document.createElement("div");
+      row.className = "transfer-item";
+      row.id = `tr_${id}`;
+      row.innerHTML = `
+        <span>${outgoing ? "↑" : "↓"} ${name} (${Math.max(1, Math.round(size / 1024))} KB)</span>
+        <span class="progress"><i id="pr_${id}"></i></span>
+      `;
+      document.getElementById("p2pTransfers").prepend(row);
+    }
+
+    function updateTransferProgress(id, pct) {
+      const bar = document.getElementById(`pr_${id}`);
+      if (bar) bar.style.width = `${pct}%`;
+    }
+
+    function completeTransferRow(id, url, name) {
+      updateTransferProgress(id, 100);
+      const row = document.getElementById(`tr_${id}`);
+      if (!row) return;
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      link.textContent = "⇩";
+      link.style.color = "var(--accent)";
+      row.appendChild(link);
+    }
+
+    document.getElementById("closeP2p").addEventListener("click", () => {
+      document.getElementById("p2pModal").classList.remove("open");
+      if (dataChannel) { dataChannel.close(); dataChannel = null; }
+      if (pc) { pc.close(); pc = null; }
+      if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+      if (channelId) remove(ref(db, `signals/${channelId}`)).catch(() => {});
+      signalRef = null;
+      channelId = null;
+      p2pPeer = null;
+    });
+
+    claimLeaderIfFree();
+    subscribeRoom(activeRoom);
+  </script>
+</body>
+</html>
