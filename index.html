@@ -204,7 +204,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
-  getDatabase, ref, set, push, onChildAdded, onValue, onDisconnect, remove, query, limitToLast, off
+  getDatabase, ref, set, push, onChildAdded, onValue, onDisconnect, remove, query, limitToLast
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
 // BURAYA KENDİ FIREBASE CONFIG BİLGİNİZİ YAZIN (databaseURL zorunlu)
@@ -226,9 +226,7 @@ const hasConfig = Boolean(
   !firebaseConfig.apiKey.includes("YOUR_API_KEY")
 );
 
-if (!hasConfig) {
-  connDot.classList.add("err");
-}
+if (!hasConfig) connDot.classList.add("err");
 
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
@@ -265,7 +263,6 @@ function resetCamera() {
   cam.y = (window.innerHeight - WORLD_H * cam.scale) / 2;
   renderView();
 }
-
 function renderView() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.floor(window.innerWidth * dpr);
@@ -286,7 +283,6 @@ resetCamera();
 function screenToWorld(sx, sy) {
   return { x: (sx - cam.x) / cam.scale, y: (sy - cam.y) / cam.scale };
 }
-
 function drawWorldSegment(x1, y1, x2, y2, mode) {
   wctx.save();
   wctx.lineCap = "round";
@@ -353,8 +349,12 @@ canvas.addEventListener("pointermove", (e) => {
   if (pointers.size === 1 && drawLast) {
     const pt = screenToWorld(e.clientX, e.clientY);
     drawWorldSegment(drawLast.x, drawLast.y, pt.x, pt.y, tool);
-    push(ref(db, "canvas/strokes"), { x1: drawLast.x, y1: drawLast.y, x2: pt.x, y2: pt.y, mode: tool, by: browserId, at: Date.now() })
-      .catch(() => connDot.classList.add("err"));
+    if (hasConfig) {
+      push(ref(db, "canvas/strokes"), {
+        x1: drawLast.x, y1: drawLast.y, x2: pt.x, y2: pt.y,
+        mode: tool, by: browserId, at: Date.now()
+      }).catch(() => connDot.classList.add("err"));
+    }
     drawLast = pt;
   }
 });
@@ -388,15 +388,15 @@ onChildAdded(strokesRef, (snap) => {
   drawWorldSegment(s.x1, s.y1, s.x2, s.y2, s.mode);
 });
 
-// Online presence (sayısal heartbeat + onDisconnect)
+// Online presence (onDisconnect tek sefer + heartbeat + pagehide temizliği)
 const presenceRoot = ref(db, "presence");
 const myTabRef = ref(db, `presence/${browserId}/${tabId}`);
 const connRef = ref(db, ".info/connected");
+let disconnectArmed = false;
 
-function heartbeat() {
+function writePresence() {
   if (!hasConfig) return;
-  onDisconnect(myTabRef).remove().catch(() => {});
-  set(myTabRef, { at: Date.now() })
+  set(myTabRef, { online: true, at: Date.now() })
     .then(() => { connDot.classList.remove("err"); connDot.classList.add("live"); })
     .catch(() => { connDot.classList.remove("live"); connDot.classList.add("err"); });
 }
@@ -405,11 +405,20 @@ onValue(connRef, (snap) => {
   const connected = Boolean(snap.val());
   connDot.classList.toggle("live", connected && hasConfig);
   if (connected && hasConfig) {
-    heartbeat();
+    if (!disconnectArmed) {
+      disconnectArmed = true;
+      onDisconnect(myTabRef).remove().catch(() => {});
+    }
+    writePresence();
+  } else {
+    disconnectArmed = false;
   }
 });
 
-setInterval(heartbeat, 15000);
+setInterval(writePresence, 15000);
+window.addEventListener("pagehide", () => {
+  if (hasConfig) remove(myTabRef).catch(() => {});
+});
 
 const peerStrip = document.getElementById("peer-strip");
 const countEl = document.getElementById("count");
@@ -418,10 +427,30 @@ let incomingInvites = new Set();
 let outgoingInvites = new Set();
 let activePeerId = null;
 
+function roomIdFor(a, b) {
+  return [a, b].sort().join("__");
+}
+
 onValue(ref(db, `invites/${browserId}`), (snap) => {
   incomingInvites = new Set(snap.exists() ? Object.keys(snap.val()) : []);
   renderPeers();
 });
+
+async function sendInvite(pid) {
+  if (!hasConfig) return;
+  outgoingInvites.add(pid);
+  renderPeers();
+  await set(ref(db, `invites/${pid}/${browserId}`), { from: browserId, at: Date.now() });
+}
+
+async function acceptInvite(pid) {
+  await remove(ref(db, `invites/${browserId}/${pid}`));
+  openDm(pid);
+}
+
+async function rejectInvite(pid) {
+  await remove(ref(db, `invites/${browserId}/${pid}`));
+}
 
 function renderPeers() {
   const ids = [...onlineBrowsers.keys()].filter((id) => id !== browserId);
@@ -475,370 +504,166 @@ onValue(presenceRoot, (snap) => {
   renderPeers();
 });
 
-// Global Chat (append-only, 7 gün filtreli, çift render korumalı)
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-const chatRef = query(ref(db, "chat"), limitToLast(100));
-const messagesEl = document.getElementById("messages");
+// Global Chat
 const drawer = document.getElementById("chat-drawer");
+const messagesEl = document.getElementById("messages");
+const textIn = document.getElementById("text-in");
+const imgIn = document.getElementById("img-in");
+const btnSend = document.getElementById("btn-send");
+const btnVoice = document.getElementById("btn-voice");
 document.getElementById("toggle-chat").onclick = () => drawer.classList.toggle("collapsed");
 
-const seenMsgs = new Set();
-
-function buildMsgNode(m, isMine) {
-  const el = document.createElement("div");
-  el.className = "msg" + (isMine ? " mine" : "");
-  if (m.type === "image" && typeof m.data === "string") {
+function appendMsg(container, m) {
+  const div = document.createElement("div");
+  div.className = "msg" + (m.by === browserId ? " mine" : "");
+  if (m.text) {
+    const t = document.createElement("div");
+    t.className = "txt";
+    t.textContent = m.text;
+    div.appendChild(t);
+  }
+  if (m.image) {
     const img = document.createElement("img");
-    img.src = m.data;
-    img.loading = "lazy";
-    el.appendChild(img);
-  } else if (m.type === "audio" && typeof m.data === "string") {
+    img.src = m.image;
+    div.appendChild(img);
+  }
+  if (m.audio) {
     const aud = document.createElement("audio");
     aud.controls = true;
-    aud.src = m.data;
-    el.appendChild(aud);
-  } else if (m.type === "video" && typeof m.data === "string") {
-    const vid = document.createElement("video");
-    vid.controls = true;
-    vid.playsInline = true;
-    vid.src = m.data;
-    el.appendChild(vid);
-  } else if (m.type === "file" && typeof m.data === "string") {
-    const a = document.createElement("a");
-    a.className = "file-link";
-    a.href = m.data;
-    a.download = m.name || "file";
-    a.textContent = m.name || "file";
-    el.appendChild(a);
-  } else {
-    const div = document.createElement("div");
-    div.className = "txt";
-    div.textContent = String(m.text ?? "");
-    el.appendChild(div);
+    aud.src = m.audio;
+    div.appendChild(aud);
   }
-  return el;
-}
-
-function appendChatMsg(container, m, isMine, key = null) {
-  if (key) {
-    if (seenMsgs.has(key) || container.querySelector(`[data-key="${CSS.escape(key)}"]`)) return;
-    seenMsgs.add(key);
-  }
-  const el = buildMsgNode(m, isMine);
-  if (key) el.dataset.key = key;
-  container.appendChild(el);
+  container.appendChild(div);
   container.scrollTop = container.scrollHeight;
 }
 
-onChildAdded(chatRef, (snap) => {
-  const m = snap.val();
-  if (!m) return;
-  if (typeof m.at === "number" && Date.now() - m.at > WEEK_MS) return;
-  appendChatMsg(messagesEl, m, m.by === browserId, snap.key);
-});
-
-const textIn = document.getElementById("text-in");
-async function sendGlobalText() {
-  const txt = textIn.value.trim();
-  if (!txt) return;
+function sendGlobalText() {
+  const text = textIn.value.trim();
+  if (!text || !hasConfig) return;
   textIn.value = "";
-  const payload = { type: "text", text: txt, by: browserId, at: Date.now() };
-  try {
-    await push(ref(db, "chat"), payload);
-    connDot.classList.remove("err");
-  } catch {
-    connDot.classList.add("err");
-    appendChatMsg(messagesEl, payload, true);
-  }
+  push(ref(db, "chat"), { text, by: browserId, at: Date.now() });
 }
-document.getElementById("btn-send").onclick = sendGlobalText;
-textIn.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") sendGlobalText();
+btnSend.onclick = sendGlobalText;
+textIn.addEventListener("keydown", (e) => { if (e.key === "Enter") sendGlobalText(); });
+
+imgIn.addEventListener("change", () => {
+  const file = imgIn.files?.[0];
+  if (!file || !hasConfig) return;
+  const reader = new FileReader();
+  reader.onload = () => push(ref(db, "chat"), { image: reader.result, by: browserId, at: Date.now() });
+  reader.readAsDataURL(file);
+  imgIn.value = "";
 });
 
-function fileToDataURL(file, maxBytes = 1_500_000) {
-  return new Promise((resolve, reject) => {
-    if (!file || file.size > maxBytes) return reject(new Error("size"));
-    const fr = new FileReader();
-    fr.onload = () => resolve(fr.result);
-    fr.onerror = reject;
-    fr.readAsDataURL(file);
-  });
-}
-
-const imgIn = document.getElementById("img-in");
-imgIn.onchange = async () => {
-  const file = imgIn.files?.[0];
-  imgIn.value = "";
-  if (!file) return;
-  try {
-    const data = await fileToDataURL(file, 1_500_000);
-    await push(ref(db, "chat"), { type: "image", data, by: browserId, at: Date.now() });
-    connDot.classList.remove("err");
-  } catch {
-    connDot.classList.add("err");
-  }
-};
-
-let mediaRecorder = null;
+let mediaRec = null;
 let audioChunks = [];
-const btnVoice = document.getElementById("btn-voice");
 btnVoice.onclick = async () => {
-  if (mediaRecorder && mediaRecorder.state === "recording") {
-    mediaRecorder.stop();
+  if (mediaRec && mediaRec.state === "recording") {
+    mediaRec.stop();
     btnVoice.classList.remove("rec");
     return;
   }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    audioChunks = [];
-    mediaRecorder = new MediaRecorder(stream);
-    mediaRecorder.ondataavailable = (e) => { if (e.data.size) audioChunks.push(e.data); };
-    mediaRecorder.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(audioChunks, { type: "audio/webm" });
-      if (blob.size > 1_500_000) return;
-      const fr = new FileReader();
-      fr.onload = async () => {
-        try {
-          await push(ref(db, "chat"), { type: "audio", data: fr.result, by: browserId, at: Date.now() });
-          connDot.classList.remove("err");
-        } catch {
-          connDot.classList.add("err");
-        }
-      };
-      fr.readAsDataURL(blob);
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  audioChunks = [];
+  mediaRec = new MediaRecorder(stream);
+  mediaRec.ondataavailable = (e) => audioChunks.push(e.data);
+  mediaRec.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(audioChunks, { type: "audio/webm" });
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (hasConfig) push(ref(db, "chat"), { audio: reader.result, by: browserId, at: Date.now() });
     };
-    mediaRecorder.start();
-    btnVoice.classList.add("rec");
-  } catch {
-    connDot.classList.add("err");
-  }
+    reader.readAsDataURL(blob);
+  };
+  mediaRec.start();
+  btnVoice.classList.add("rec");
 };
 
-// 1v1 P2P Invites + WebRTC (DM + File/Video + Muted-by-default Call)
+const seenChat = new Set();
+onChildAdded(query(ref(db, "chat"), limitToLast(100)), (snap) => {
+  if (seenChat.has(snap.key)) return;
+  seenChat.add(snap.key);
+  const m = snap.val();
+  if (m) appendMsg(messagesEl, m);
+});
+
+// DM + WebRTC
 const dmModal = document.getElementById("dm-modal");
-const dmMessages = document.getElementById("dm-messages");
+const dmMsgs = document.getElementById("dm-messages");
+const dmText = document.getElementById("dm-text");
+const dmFile = document.getElementById("dm-file");
 const dmMedia = document.getElementById("dm-media");
 const remoteVid = document.getElementById("remote-vid");
 const localVid = document.getElementById("local-vid");
-const btnMic = document.getElementById("btn-mic");
-const btnCam = document.getElementById("btn-cam");
-
 let pc = null;
-let dc = null;
 let localStream = null;
-let micEnabled = false;
-let camEnabled = false;
-let activeSignalRef = null;
-const seenSignals = new Set();
+const seenDm = new Set();
 
-function roomIdFor(a, b) {
-  return [a, b].sort().join("__");
-}
-
-async function sendInvite(peerId) {
-  outgoingInvites.add(peerId);
-  renderPeers();
-  await set(ref(db, `invites/${peerId}/${browserId}`), { at: Date.now() }).catch(() => {});
-  openDM(peerId, true);
-}
-
-async function acceptInvite(peerId) {
-  await remove(ref(db, `invites/${browserId}/${peerId}`)).catch(() => {});
-  incomingInvites.delete(peerId);
-  renderPeers();
-  openDM(peerId, false);
-}
-
-async function rejectInvite(peerId) {
-  await remove(ref(db, `invites/${browserId}/${peerId}`)).catch(() => {});
-  incomingInvites.delete(peerId);
-  renderPeers();
-}
-
-function openDM(peerId, isInitiator) {
-  activePeerId = peerId;
-  dmMessages.innerHTML = "";
+function openDm(pid) {
+  activePeerId = pid;
   dmModal.classList.add("open");
-  setupPeerConnection(peerId, isInitiator);
-}
-
-function closeDM() {
-  hangupCall();
-  if (activeSignalRef) { off(activeSignalRef); activeSignalRef = null; }
-  if (activePeerId) {
-    remove(ref(db, `invites/${activePeerId}/${browserId}`)).catch(() => {});
-    remove(ref(db, `invites/${browserId}/${activePeerId}`)).catch(() => {});
-    outgoingInvites.delete(activePeerId);
-  }
-  activePeerId = null;
-  dmModal.classList.remove("open");
-}
-
-document.getElementById("btn-close-dm").onclick = closeDM;
-document.getElementById("btn-hangup").onclick = hangupCall;
-
-function hangupCall() {
-  if (localStream) {
-    localStream.getTracks().forEach((t) => t.stop());
-    localStream = null;
-  }
-  micEnabled = false;
-  camEnabled = false;
-  btnMic.classList.remove("ok");
-  btnCam.classList.remove("ok");
-  remoteVid.srcObject = null;
-  localVid.srcObject = null;
-  dmMedia.classList.remove("active");
-  if (dc) { try { dc.close(); } catch {} dc = null; }
-  if (pc) { try { pc.close(); } catch {} pc = null; }
-}
-
-function bindDataChannel(channel) {
-  dc = channel;
-  dc.onmessage = (ev) => {
-    try {
-      const msg = JSON.parse(ev.data);
-      appendChatMsg(dmMessages, msg, false);
-    } catch {}
-  };
-}
-
-function setupPeerConnection(peerId, isInitiator) {
-  if (pc) { try { pc.close(); } catch {} pc = null; }
-  if (activeSignalRef) { off(activeSignalRef); activeSignalRef = null; }
-
-  const rid = roomIdFor(browserId, peerId);
-  const myInboxRef = ref(db, `signals/${rid}/${browserId}`);
-  activeSignalRef = myInboxRef;
-  onDisconnect(myInboxRef).remove().catch(() => {});
-
-  pc = new RTCPeerConnection({
-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
-  });
-
-  pc.onicecandidate = (e) => {
-    if (!e.candidate) return;
-    push(ref(db, `signals/${rid}/${peerId}`), {
-      from: browserId,
-      kind: "ice",
-      data: e.candidate.toJSON()
-    }).catch(() => {});
-  };
-
-  pc.ontrack = (e) => {
-    if (e.streams?.[0]) {
-      remoteVid.srcObject = e.streams[0];
-      dmMedia.classList.add("active");
-    }
-  };
-
-  if (isInitiator) {
-    bindDataChannel(pc.createDataChannel("dm"));
-    pc.createOffer()
-      .then((offer) => pc.setLocalDescription(offer).then(() => offer))
-      .then((offer) => push(ref(db, `signals/${rid}/${peerId}`), {
-        from: browserId,
-        kind: "sdp",
-        data: { type: offer.type, sdp: offer.sdp }
-      }))
-      .catch(() => {});
-  } else {
-    pc.ondatachannel = (e) => bindDataChannel(e.channel);
-  }
-
-  onChildAdded(myInboxRef, (item) => {
-    const sigKey = `${rid}:${item.key}`;
-    if (seenSignals.has(sigKey)) return;
-    seenSignals.add(sigKey);
-    const s = item.val();
-    if (!s || s.from === browserId) return;
-    if (s.kind === "sdp" && s.data) {
-      pc.setRemoteDescription(new RTCSessionDescription(s.data))
-        .then(() => s.data.type === "offer" ? pc.createAnswer() : null)
-        .then((ans) => ans ? pc.setLocalDescription(ans).then(() => ans) : null)
-        .then((ans) => ans ? push(ref(db, `signals/${rid}/${s.from}`), {
-          from: browserId,
-          kind: "sdp",
-          data: { type: ans.type, sdp: ans.sdp }
-        }) : null)
-        .catch(() => {});
-    } else if (s.kind === "ice" && s.data) {
-      pc.addIceCandidate(new RTCIceCandidate(s.data)).catch(() => {});
+  dmMsgs.innerHTML = "";
+  const room = roomIdFor(browserId, pid);
+  onChildAdded(query(ref(db, `signals/${room}`), limitToLast(200)), async (snap) => {
+    if (seenDm.has(snap.key)) return;
+    seenDm.add(snap.key);
+    const d = snap.val();
+    if (!d) return;
+    if (d.type === "dm") {
+      appendMsg(dmMsgs, d);
+    } else if (d.from !== browserId && pc) {
+      if (d.sdp) await pc.setRemoteDescription(new RTCSessionDescription(d.sdp));
+      if (d.candidate) await pc.addIceCandidate(new RTCIceCandidate(d.candidate));
     }
   });
 }
 
-async function ensureLocalMedia(wantAudio, wantVideo) {
-  if (!localStream) {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-    localStream.getAudioTracks().forEach((t) => { t.enabled = false; });
-    localStream.getVideoTracks().forEach((t) => { t.enabled = false; });
-    localVid.srcObject = localStream;
-    if (pc) {
-      localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
-    }
-  }
-  if (typeof wantAudio === "boolean") {
-    micEnabled = wantAudio;
-    localStream.getAudioTracks().forEach((t) => { t.enabled = micEnabled; });
-    btnMic.classList.toggle("ok", micEnabled);
-  }
-  if (typeof wantVideo === "boolean") {
-    camEnabled = wantVideo;
-    localStream.getVideoTracks().forEach((t) => { t.enabled = camEnabled; });
-    btnCam.classList.toggle("ok", camEnabled);
-  }
-  dmMedia.classList.add("active");
-}
+document.getElementById("btn-close-dm").onclick = () => dmModal.classList.remove("open");
 
-document.getElementById("btn-call").onclick = async () => {
-  if (!activePeerId) return;
-  try {
-    await ensureLocalMedia(false, false);
-    if (pc) {
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      const rid = roomIdFor(browserId, activePeerId);
-      await push(ref(db, `signals/${rid}/${activePeerId}`), {
-        from: browserId,
-        kind: "sdp",
-        data: { type: offer.type, sdp: offer.sdp }
-      });
-    }
-  } catch {
-    connDot.classList.add("err");
-  }
-};
-
-btnMic.onclick = () => ensureLocalMedia(!micEnabled, camEnabled).catch(() => {});
-btnCam.onclick = () => ensureLocalMedia(micEnabled, !camEnabled).catch(() => {});
-
-const dmText = document.getElementById("dm-text");
-function sendDMText() {
-  const txt = dmText.value.trim();
-  if (!txt) return;
+function sendDmText() {
+  const text = dmText.value.trim();
+  if (!text || !activePeerId || !hasConfig) return;
   dmText.value = "";
-  const msg = { type: "text", text: txt, at: Date.now() };
-  appendChatMsg(dmMessages, msg, true);
-  if (dc && dc.readyState === "open") dc.send(JSON.stringify(msg));
+  push(ref(db, `signals/${roomIdFor(browserId, activePeerId)}/${browserId}`), {
+    type: "dm", text, by: browserId, at: Date.now()
+  });
 }
-document.getElementById("dm-send").onclick = sendDMText;
-dmText.addEventListener("keydown", (e) => { if (e.key === "Enter") sendDMText(); });
+document.getElementById("dm-send").onclick = sendDmText;
+dmText.addEventListener("keydown", (e) => { if (e.key === "Enter") sendDmText(); });
 
-const dmFile = document.getElementById("dm-file");
-dmFile.onchange = async () => {
-  const file = dmFile.files?.[0];
+dmFile.addEventListener("change", () => {
+  const f = dmFile.files?.[0];
+  if (!f || !activePeerId || !hasConfig) return;
+  const r = new FileReader();
+  r.onload = () => push(ref(db, `signals/${roomIdFor(browserId, activePeerId)}/${browserId}`), {
+    type: "dm", image: f.type.startsWith("image/") ? r.result : null, text: f.type.startsWith("image/") ? "" : f.name, by: browserId, at: Date.now()
+  });
+  r.readAsDataURL(f);
   dmFile.value = "";
-  if (!file) return;
-  try {
-    const data = await fileToDataURL(file, 2_000_000);
-    const kind = file.type.startsWith("video/") ? "video" : file.type.startsWith("image/") ? "image" : "file";
-    const msg = { type: kind, data, name: file.name, at: Date.now() };
-    appendChatMsg(dmMessages, msg, true);
-    if (dc && dc.readyState === "open") dc.send(JSON.stringify(msg));
-  } catch {}
+});
+
+async function startCall() {
+  if (!activePeerId) return;
+  const room = roomIdFor(browserId, activePeerId);
+  pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+  localVid.srcObject = localStream;
+  dmMedia.classList.add("active");
+  localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+  pc.ontrack = (e) => { remoteVid.srcObject = e.streams[0]; };
+  pc.onicecandidate = (e) => {
+    if (e.candidate) push(ref(db, `signals/${room}/${browserId}`), { from: browserId, candidate: e.candidate.toJSON() });
+  };
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  await push(ref(db, `signals/${room}/${browserId}`), { from: browserId, sdp: offer });
+}
+document.getElementById("btn-call").onclick = startCall;
+document.getElementById("btn-hangup").onclick = () => {
+  pc?.close(); pc = null;
+  localStream?.getTracks().forEach((t) => t.stop()); localStream = null;
+  dmMedia.classList.remove("active");
 };
 </script>
 </body>
