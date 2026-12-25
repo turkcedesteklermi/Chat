@@ -204,10 +204,10 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
-  getDatabase, ref, set, push, onChildAdded, onValue, onDisconnect, remove, query, limitToLast
+  getDatabase, ref, set, push, onChildAdded, onValue, onDisconnect, remove, query, limitToLast, off
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
-// BURAYA KENDİ FIREBASE CONFIG BİLGİNİZİ YAZIN
+// BURAYA KENDİ FIREBASE CONFIG BİLGİNİZİ YAZIN (databaseURL zorunlu)
 const firebaseConfig = {
   apiKey: "YOUR_API_KEY",
   authDomain: "YOUR_PROJECT.firebaseapp.com",
@@ -219,6 +219,17 @@ const firebaseConfig = {
 };
 
 const connDot = document.getElementById("conn-dot");
+const hasConfig = Boolean(
+  firebaseConfig.databaseURL &&
+  !firebaseConfig.databaseURL.includes("YOUR_PROJECT") &&
+  firebaseConfig.apiKey &&
+  !firebaseConfig.apiKey.includes("YOUR_API_KEY")
+);
+
+if (!hasConfig) {
+  connDot.classList.add("err");
+}
+
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
 
@@ -377,24 +388,28 @@ onChildAdded(strokesRef, (snap) => {
   drawWorldSegment(s.x1, s.y1, s.x2, s.y2, s.mode);
 });
 
-// Online presence (serverTimestamp kullanılmadan sayısal heartbeat)
+// Online presence (sayısal heartbeat + onDisconnect)
 const presenceRoot = ref(db, "presence");
 const myTabRef = ref(db, `presence/${browserId}/${tabId}`);
 const connRef = ref(db, ".info/connected");
 
+function heartbeat() {
+  if (!hasConfig) return;
+  onDisconnect(myTabRef).remove().catch(() => {});
+  set(myTabRef, { at: Date.now() })
+    .then(() => { connDot.classList.remove("err"); connDot.classList.add("live"); })
+    .catch(() => { connDot.classList.remove("live"); connDot.classList.add("err"); });
+}
+
 onValue(connRef, (snap) => {
   const connected = Boolean(snap.val());
-  connDot.classList.toggle("live", connected);
-  if (connected) {
-    connDot.classList.remove("err");
-    onDisconnect(myTabRef).remove().catch(() => {});
-    set(myTabRef, { at: Date.now() }).catch(() => connDot.classList.add("err"));
+  connDot.classList.toggle("live", connected && hasConfig);
+  if (connected && hasConfig) {
+    heartbeat();
   }
 });
 
-setInterval(() => {
-  set(myTabRef, { at: Date.now() }).catch(() => {});
-}, 15000);
+setInterval(heartbeat, 15000);
 
 const peerStrip = document.getElementById("peer-strip");
 const countEl = document.getElementById("count");
@@ -615,7 +630,7 @@ let dc = null;
 let localStream = null;
 let micEnabled = false;
 let camEnabled = false;
-let signalUnsub = null;
+let activeSignalRef = null;
 const seenSignals = new Set();
 
 function roomIdFor(a, b) {
@@ -651,7 +666,7 @@ function openDM(peerId, isInitiator) {
 
 function closeDM() {
   hangupCall();
-  if (signalUnsub) { signalUnsub(); signalUnsub = null; }
+  if (activeSignalRef) { off(activeSignalRef); activeSignalRef = null; }
   if (activePeerId) {
     remove(ref(db, `invites/${activePeerId}/${browserId}`)).catch(() => {});
     remove(ref(db, `invites/${browserId}/${activePeerId}`)).catch(() => {});
@@ -692,10 +707,12 @@ function bindDataChannel(channel) {
 
 function setupPeerConnection(peerId, isInitiator) {
   if (pc) { try { pc.close(); } catch {} pc = null; }
+  if (activeSignalRef) { off(activeSignalRef); activeSignalRef = null; }
+
   const rid = roomIdFor(browserId, peerId);
-  const sigRoot = ref(db, `signals/${rid}`);
-  const mySigRef = ref(db, `signals/${rid}/${browserId}`);
-  onDisconnect(mySigRef).remove().catch(() => {});
+  const myInboxRef = ref(db, `signals/${rid}/${browserId}`);
+  activeSignalRef = myInboxRef;
+  onDisconnect(myInboxRef).remove().catch(() => {});
 
   pc = new RTCPeerConnection({
     iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
@@ -731,29 +748,25 @@ function setupPeerConnection(peerId, isInitiator) {
     pc.ondatachannel = (e) => bindDataChannel(e.channel);
   }
 
-  if (signalUnsub) signalUnsub();
-  signalUnsub = onChildAdded(sigRoot, (bSnap) => {
-    if (bSnap.key !== browserId) return;
-    bSnap.forEach((item) => {
-      const sigKey = `${bSnap.key}:${item.key}`;
-      if (seenSignals.has(sigKey)) return;
-      seenSignals.add(sigKey);
-      const s = item.val();
-      if (!s || s.from === browserId) return;
-      if (s.kind === "sdp" && s.data) {
-        pc.setRemoteDescription(new RTCSessionDescription(s.data))
-          .then(() => s.data.type === "offer" ? pc.createAnswer() : null)
-          .then((ans) => ans ? pc.setLocalDescription(ans).then(() => ans) : null)
-          .then((ans) => ans ? push(ref(db, `signals/${rid}/${s.from}`), {
-            from: browserId,
-            kind: "sdp",
-            data: { type: ans.type, sdp: ans.sdp }
-          }) : null)
-          .catch(() => {});
-      } else if (s.kind === "ice" && s.data) {
-        pc.addIceCandidate(new RTCIceCandidate(s.data)).catch(() => {});
-      }
-    });
+  onChildAdded(myInboxRef, (item) => {
+    const sigKey = `${rid}:${item.key}`;
+    if (seenSignals.has(sigKey)) return;
+    seenSignals.add(sigKey);
+    const s = item.val();
+    if (!s || s.from === browserId) return;
+    if (s.kind === "sdp" && s.data) {
+      pc.setRemoteDescription(new RTCSessionDescription(s.data))
+        .then(() => s.data.type === "offer" ? pc.createAnswer() : null)
+        .then((ans) => ans ? pc.setLocalDescription(ans).then(() => ans) : null)
+        .then((ans) => ans ? push(ref(db, `signals/${rid}/${s.from}`), {
+          from: browserId,
+          kind: "sdp",
+          data: { type: ans.type, sdp: ans.sdp }
+        }) : null)
+        .catch(() => {});
+    } else if (s.kind === "ice" && s.data) {
+      pc.addIceCandidate(new RTCIceCandidate(s.data)).catch(() => {});
+    }
   });
 }
 
