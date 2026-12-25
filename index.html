@@ -83,7 +83,7 @@
   #chat-drawer.collapsed #composer { gap: 0; }
   #messages {
     overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
-    padding-right: 4px; flex: 1;
+    padding-right: 4px; flex: 1; min-height: 44px;
   }
   .msg {
     background: #13161d; border: 1px solid var(--border); border-radius: 14px;
@@ -204,7 +204,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
-  getDatabase, ref, set, push, onChildAdded, onValue, onDisconnect, remove, serverTimestamp, query, limitToLast
+  getDatabase, ref, set, push, onChildAdded, onValue, onDisconnect, remove, query, limitToLast
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
 // BURAYA KENDİ FIREBASE CONFIG BİLGİNİZİ YAZIN
@@ -377,6 +377,7 @@ onChildAdded(strokesRef, (snap) => {
   drawWorldSegment(s.x1, s.y1, s.x2, s.y2, s.mode);
 });
 
+// Online presence (serverTimestamp kullanılmadan sayısal heartbeat)
 const presenceRoot = ref(db, "presence");
 const myTabRef = ref(db, `presence/${browserId}/${tabId}`);
 const connRef = ref(db, ".info/connected");
@@ -387,12 +388,12 @@ onValue(connRef, (snap) => {
   if (connected) {
     connDot.classList.remove("err");
     onDisconnect(myTabRef).remove().catch(() => {});
-    set(myTabRef, { at: Date.now(), st: serverTimestamp() }).catch(() => connDot.classList.add("err"));
+    set(myTabRef, { at: Date.now() }).catch(() => connDot.classList.add("err"));
   }
 });
 
 setInterval(() => {
-  set(myTabRef, { at: Date.now(), st: serverTimestamp() }).catch(() => {});
+  set(myTabRef, { at: Date.now() }).catch(() => {});
 }, 15000);
 
 const peerStrip = document.getElementById("peer-strip");
@@ -459,14 +460,17 @@ onValue(presenceRoot, (snap) => {
   renderPeers();
 });
 
+// Global Chat (append-only, yerel anlık önizleme + Firebase senkronu)
 const chatRef = query(ref(db, "chat"), limitToLast(100));
 const messagesEl = document.getElementById("messages");
 const drawer = document.getElementById("chat-drawer");
 document.getElementById("toggle-chat").onclick = () => drawer.classList.toggle("collapsed");
 
-function appendChatMsg(container, m, isMine) {
+function appendChatMsg(container, m, isMine, key = null) {
+  if (key && container.querySelector(`[data-k="${key}"]`)) return;
   const el = document.createElement("div");
   el.className = "msg" + (isMine ? " mine" : "");
+  if (key) el.dataset.k = key;
   if (m.type === "text") {
     const d = document.createElement("div");
     d.className = "txt";
@@ -504,15 +508,18 @@ onChildAdded(chatRef, (snap) => {
   seenChatIds.add(snap.key);
   const m = snap.val();
   if (!m) return;
-  appendChatMsg(messagesEl, m, m.by === browserId);
+  appendChatMsg(messagesEl, m, m.by === browserId, snap.key);
 });
 
 const textIn = document.getElementById("text-in");
 function sendGlobalText() {
   const v = textIn.value.trim();
   if (!v) return;
-  push(ref(db, "chat"), { type: "text", data: v, by: browserId, at: serverTimestamp() })
-    .catch(() => connDot.classList.add("err"));
+  const payload = { type: "text", data: v, by: browserId, at: Date.now() };
+  const newRef = push(ref(db, "chat"));
+  seenChatIds.add(newRef.key);
+  appendChatMsg(messagesEl, payload, true, newRef.key);
+  set(newRef, payload).catch(() => connDot.classList.add("err"));
   textIn.value = "";
 }
 document.getElementById("btn-send").onclick = sendGlobalText;
@@ -532,8 +539,11 @@ document.getElementById("img-in").addEventListener("change", (e) => {
       c.height = Math.round(img.height * scale);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       const dataUrl = c.toDataURL("image/jpeg", 0.72);
-      push(ref(db, "chat"), { type: "image", data: dataUrl, by: browserId, at: serverTimestamp() })
-        .catch(() => connDot.classList.add("err"));
+      const payload = { type: "image", data: dataUrl, by: browserId, at: Date.now() };
+      const newRef = push(ref(db, "chat"));
+      seenChatIds.add(newRef.key);
+      appendChatMsg(messagesEl, payload, true, newRef.key);
+      set(newRef, payload).catch(() => connDot.classList.add("err"));
     };
     img.src = reader.result;
   };
@@ -560,8 +570,11 @@ voiceBtn.onclick = async () => {
       const blob = new Blob(recChunks, { type: mediaRec.mimeType || "audio/webm" });
       const reader = new FileReader();
       reader.onload = () => {
-        push(ref(db, "chat"), { type: "audio", data: reader.result, by: browserId, at: serverTimestamp() })
-          .catch(() => connDot.classList.add("err"));
+        const payload = { type: "audio", data: reader.result, by: browserId, at: Date.now() };
+        const newRef = push(ref(db, "chat"));
+        seenChatIds.add(newRef.key);
+        appendChatMsg(messagesEl, payload, true, newRef.key);
+        set(newRef, payload).catch(() => connDot.classList.add("err"));
       };
       reader.readAsDataURL(blob);
     };
@@ -570,6 +583,7 @@ voiceBtn.onclick = async () => {
   } catch {}
 };
 
+// P2P Özel Sohbet (WebRTC)
 const dmModal = document.getElementById("dm-modal");
 const dmMsgs = document.getElementById("dm-messages");
 const dmMedia = document.getElementById("dm-media");
