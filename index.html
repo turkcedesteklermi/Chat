@@ -342,7 +342,7 @@ canvas.addEventListener("pointermove", (e) => {
   if (pointers.size === 1 && drawLast) {
     const pt = screenToWorld(e.clientX, e.clientY);
     drawWorldSegment(drawLast.x, drawLast.y, pt.x, pt.y, tool);
-    push(ref(db, "canvas/strokes"), { x1: drawLast.x, y1: drawLast.y, x2: pt.x, y2: pt.y, mode: tool, by: browserId })
+    push(ref(db, "canvas/strokes"), { x1: drawLast.x, y1: drawLast.y, x2: pt.x, y2: pt.y, mode: tool, by: browserId, at: Date.now() })
       .catch(() => connDot.classList.add("err"));
     drawLast = pt;
   }
@@ -460,132 +460,150 @@ onValue(presenceRoot, (snap) => {
   renderPeers();
 });
 
-// Global Chat (append-only, yerel anlık önizleme + Firebase senkronu)
+// Global Chat (append-only, 7 gün filtreli, çift render korumalı)
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const chatRef = query(ref(db, "chat"), limitToLast(100));
 const messagesEl = document.getElementById("messages");
 const drawer = document.getElementById("chat-drawer");
 document.getElementById("toggle-chat").onclick = () => drawer.classList.toggle("collapsed");
 
-function appendChatMsg(container, m, isMine, key = null) {
-  if (key && container.querySelector(`[data-k="${key}"]`)) return;
+const seenMsgs = new Set();
+
+function buildMsgNode(m, isMine) {
   const el = document.createElement("div");
   el.className = "msg" + (isMine ? " mine" : "");
-  if (key) el.dataset.k = key;
-  if (m.type === "text") {
-    const d = document.createElement("div");
-    d.className = "txt";
-    d.textContent = m.data;
-    el.appendChild(d);
-  } else if (m.type === "image") {
+  if (m.type === "image" && typeof m.data === "string") {
     const img = document.createElement("img");
     img.src = m.data;
+    img.loading = "lazy";
     el.appendChild(img);
-  } else if (m.type === "audio") {
+  } else if (m.type === "audio" && typeof m.data === "string") {
     const aud = document.createElement("audio");
     aud.controls = true;
     aud.src = m.data;
     el.appendChild(aud);
-  } else if (m.type === "video") {
+  } else if (m.type === "video" && typeof m.data === "string") {
     const vid = document.createElement("video");
     vid.controls = true;
+    vid.playsInline = true;
     vid.src = m.data;
     el.appendChild(vid);
-  } else if (m.type === "file") {
+  } else if (m.type === "file" && typeof m.data === "string") {
     const a = document.createElement("a");
     a.className = "file-link";
     a.href = m.data;
     a.download = m.name || "file";
-    a.textContent = "⬇ " + (m.name || "file");
+    a.textContent = m.name || "file";
     el.appendChild(a);
+  } else {
+    const div = document.createElement("div");
+    div.className = "txt";
+    div.textContent = String(m.text ?? "");
+    el.appendChild(div);
   }
+  return el;
+}
+
+function appendChatMsg(container, m, isMine, key = null) {
+  if (key) {
+    if (seenMsgs.has(key) || container.querySelector(`[data-key="${CSS.escape(key)}"]`)) return;
+    seenMsgs.add(key);
+  }
+  const el = buildMsgNode(m, isMine);
+  if (key) el.dataset.key = key;
   container.appendChild(el);
   container.scrollTop = container.scrollHeight;
 }
 
-const seenChatIds = new Set();
 onChildAdded(chatRef, (snap) => {
-  if (seenChatIds.has(snap.key)) return;
-  seenChatIds.add(snap.key);
   const m = snap.val();
   if (!m) return;
+  if (typeof m.at === "number" && Date.now() - m.at > WEEK_MS) return;
   appendChatMsg(messagesEl, m, m.by === browserId, snap.key);
 });
 
 const textIn = document.getElementById("text-in");
-function sendGlobalText() {
-  const v = textIn.value.trim();
-  if (!v) return;
-  const payload = { type: "text", data: v, by: browserId, at: Date.now() };
-  const newRef = push(ref(db, "chat"));
-  seenChatIds.add(newRef.key);
-  appendChatMsg(messagesEl, payload, true, newRef.key);
-  set(newRef, payload).catch(() => connDot.classList.add("err"));
+async function sendGlobalText() {
+  const txt = textIn.value.trim();
+  if (!txt) return;
   textIn.value = "";
+  const payload = { type: "text", text: txt, by: browserId, at: Date.now() };
+  try {
+    await push(ref(db, "chat"), payload);
+    connDot.classList.remove("err");
+  } catch {
+    connDot.classList.add("err");
+    appendChatMsg(messagesEl, payload, true);
+  }
 }
 document.getElementById("btn-send").onclick = sendGlobalText;
-textIn.addEventListener("keydown", (e) => { if (e.key === "Enter") sendGlobalText(); });
-
-document.getElementById("img-in").addEventListener("change", (e) => {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const maxW = 720;
-      const scale = Math.min(1, maxW / img.width);
-      const c = document.createElement("canvas");
-      c.width = Math.round(img.width * scale);
-      c.height = Math.round(img.height * scale);
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      const dataUrl = c.toDataURL("image/jpeg", 0.72);
-      const payload = { type: "image", data: dataUrl, by: browserId, at: Date.now() };
-      const newRef = push(ref(db, "chat"));
-      seenChatIds.add(newRef.key);
-      appendChatMsg(messagesEl, payload, true, newRef.key);
-      set(newRef, payload).catch(() => connDot.classList.add("err"));
-    };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(file);
-  e.target.value = "";
+textIn.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") sendGlobalText();
 });
 
-let mediaRec = null;
-let recChunks = [];
-const voiceBtn = document.getElementById("btn-voice");
-voiceBtn.onclick = async () => {
-  if (mediaRec && mediaRec.state === "recording") {
-    mediaRec.stop();
-    voiceBtn.classList.remove("rec");
+function fileToDataURL(file, maxBytes = 1_500_000) {
+  return new Promise((resolve, reject) => {
+    if (!file || file.size > maxBytes) return reject(new Error("size"));
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = reject;
+    fr.readAsDataURL(file);
+  });
+}
+
+const imgIn = document.getElementById("img-in");
+imgIn.onchange = async () => {
+  const file = imgIn.files?.[0];
+  imgIn.value = "";
+  if (!file) return;
+  try {
+    const data = await fileToDataURL(file, 1_500_000);
+    await push(ref(db, "chat"), { type: "image", data, by: browserId, at: Date.now() });
+    connDot.classList.remove("err");
+  } catch {
+    connDot.classList.add("err");
+  }
+};
+
+let mediaRecorder = null;
+let audioChunks = [];
+const btnVoice = document.getElementById("btn-voice");
+btnVoice.onclick = async () => {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
+    mediaRecorder.stop();
+    btnVoice.classList.remove("rec");
     return;
   }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    recChunks = [];
-    mediaRec = new MediaRecorder(stream);
-    mediaRec.ondataavailable = (ev) => { if (ev.data.size) recChunks.push(ev.data); };
-    mediaRec.onstop = () => {
+    audioChunks = [];
+    mediaRecorder = new MediaRecorder(stream);
+    mediaRecorder.ondataavailable = (e) => { if (e.data.size) audioChunks.push(e.data); };
+    mediaRecorder.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(recChunks, { type: mediaRec.mimeType || "audio/webm" });
-      const reader = new FileReader();
-      reader.onload = () => {
-        const payload = { type: "audio", data: reader.result, by: browserId, at: Date.now() };
-        const newRef = push(ref(db, "chat"));
-        seenChatIds.add(newRef.key);
-        appendChatMsg(messagesEl, payload, true, newRef.key);
-        set(newRef, payload).catch(() => connDot.classList.add("err"));
+      const blob = new Blob(audioChunks, { type: "audio/webm" });
+      if (blob.size > 1_500_000) return;
+      const fr = new FileReader();
+      fr.onload = async () => {
+        try {
+          await push(ref(db, "chat"), { type: "audio", data: fr.result, by: browserId, at: Date.now() });
+          connDot.classList.remove("err");
+        } catch {
+          connDot.classList.add("err");
+        }
       };
-      reader.readAsDataURL(blob);
+      fr.readAsDataURL(blob);
     };
-    mediaRec.start();
-    voiceBtn.classList.add("rec");
-  } catch {}
+    mediaRecorder.start();
+    btnVoice.classList.add("rec");
+  } catch {
+    connDot.classList.add("err");
+  }
 };
 
-// P2P Özel Sohbet (WebRTC)
+// 1v1 P2P Invites + WebRTC (DM + File/Video + Muted-by-default Call)
 const dmModal = document.getElementById("dm-modal");
-const dmMsgs = document.getElementById("dm-messages");
+const dmMessages = document.getElementById("dm-messages");
 const dmMedia = document.getElementById("dm-media");
 const remoteVid = document.getElementById("remote-vid");
 const localVid = document.getElementById("local-vid");
@@ -597,199 +615,218 @@ let dc = null;
 let localStream = null;
 let micEnabled = false;
 let camEnabled = false;
-let incomingFileMeta = null;
-let incomingFileChunks = [];
+let signalUnsub = null;
+const seenSignals = new Set();
 
-function roomIdFor(a, b) { return [a, b].sort().join("__"); }
+function roomIdFor(a, b) {
+  return [a, b].sort().join("__");
+}
 
-function sendInvite(targetId) {
-  outgoingInvites.add(targetId);
+async function sendInvite(peerId) {
+  outgoingInvites.add(peerId);
   renderPeers();
-  const rid = roomIdFor(browserId, targetId);
-  set(ref(db, `invites/${targetId}/${browserId}`), { room: rid, from: browserId, status: "pending" });
-  const unsub = onValue(ref(db, `invites/${targetId}/${browserId}/status`), (snap) => {
-    const st = snap.val();
-    if (st === "accepted") {
-      unsub(); outgoingInvites.delete(targetId); renderPeers(); startP2P(targetId, rid, true);
-    } else if (st === "rejected") {
-      unsub(); outgoingInvites.delete(targetId); renderPeers();
-    }
-  });
+  await set(ref(db, `invites/${peerId}/${browserId}`), { at: Date.now() }).catch(() => {});
+  openDM(peerId, true);
 }
 
-async function acceptInvite(fromId) {
-  const rid = roomIdFor(browserId, fromId);
-  await set(ref(db, `invites/${browserId}/${fromId}/status`), "accepted");
-  startP2P(fromId, rid, false);
+async function acceptInvite(peerId) {
+  await remove(ref(db, `invites/${browserId}/${peerId}`)).catch(() => {});
+  incomingInvites.delete(peerId);
+  renderPeers();
+  openDM(peerId, false);
 }
 
-async function rejectInvite(fromId) {
-  await remove(ref(db, `invites/${browserId}/${fromId}`));
+async function rejectInvite(peerId) {
+  await remove(ref(db, `invites/${browserId}/${peerId}`)).catch(() => {});
+  incomingInvites.delete(peerId);
+  renderPeers();
 }
 
-const ICE_CFG = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
-let sigUnsub = null;
-let seenSigKeys = new Set();
-
-function setupDataChannel(channel) {
-  dc = channel;
-  dc.binaryType = "arraybuffer";
-  dc.onmessage = (ev) => {
-    if (typeof ev.data === "string") {
-      const msg = JSON.parse(ev.data);
-      if (msg.type === "text") {
-        appendChatMsg(dmMsgs, { type: "text", data: msg.data }, false);
-      } else if (msg.type === "file-meta") {
-        incomingFileMeta = msg; incomingFileChunks = [];
-      } else if (msg.type === "file-end") {
-        const blob = new Blob(incomingFileChunks, { type: incomingFileMeta?.mime || "application/octet-stream" });
-        const url = URL.createObjectURL(blob);
-        const kind = (incomingFileMeta?.mime || "").startsWith("video/") ? "video" : "file";
-        appendChatMsg(dmMsgs, { type: kind, data: url, name: incomingFileMeta?.name }, false);
-        incomingFileMeta = null; incomingFileChunks = [];
-      }
-    } else {
-      incomingFileChunks.push(ev.data);
-    }
-  };
-}
-
-async function startP2P(peerId, roomId, isCaller) {
-  cleanupP2P(false);
+function openDM(peerId, isInitiator) {
   activePeerId = peerId;
-  dmMsgs.innerHTML = "";
+  dmMessages.innerHTML = "";
   dmModal.classList.add("open");
-  seenSigKeys.clear();
+  setupPeerConnection(peerId, isInitiator);
+}
 
-  pc = new RTCPeerConnection(ICE_CFG);
-  const sigRef = ref(db, `signals/${roomId}`);
-  const mySigRef = ref(db, `signals/${roomId}/${browserId}`);
-  onDisconnect(mySigRef).remove();
+function closeDM() {
+  hangupCall();
+  if (signalUnsub) { signalUnsub(); signalUnsub = null; }
+  if (activePeerId) {
+    remove(ref(db, `invites/${activePeerId}/${browserId}`)).catch(() => {});
+    remove(ref(db, `invites/${browserId}/${activePeerId}`)).catch(() => {});
+    outgoingInvites.delete(activePeerId);
+  }
+  activePeerId = null;
+  dmModal.classList.remove("open");
+}
 
-  pc.onicecandidate = (ev) => {
-    if (ev.candidate) push(ref(db, `signals/${roomId}/${browserId}/ice`), ev.candidate.toJSON());
+document.getElementById("btn-close-dm").onclick = closeDM;
+document.getElementById("btn-hangup").onclick = hangupCall;
+
+function hangupCall() {
+  if (localStream) {
+    localStream.getTracks().forEach((t) => t.stop());
+    localStream = null;
+  }
+  micEnabled = false;
+  camEnabled = false;
+  btnMic.classList.remove("ok");
+  btnCam.classList.remove("ok");
+  remoteVid.srcObject = null;
+  localVid.srcObject = null;
+  dmMedia.classList.remove("active");
+  if (dc) { try { dc.close(); } catch {} dc = null; }
+  if (pc) { try { pc.close(); } catch {} pc = null; }
+}
+
+function bindDataChannel(channel) {
+  dc = channel;
+  dc.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      appendChatMsg(dmMessages, msg, false);
+    } catch {}
   };
-  pc.ontrack = (ev) => {
-    dmMedia.classList.add("active");
-    remoteVid.srcObject = ev.streams[0];
+}
+
+function setupPeerConnection(peerId, isInitiator) {
+  if (pc) { try { pc.close(); } catch {} pc = null; }
+  const rid = roomIdFor(browserId, peerId);
+  const sigRoot = ref(db, `signals/${rid}`);
+  const mySigRef = ref(db, `signals/${rid}/${browserId}`);
+  onDisconnect(mySigRef).remove().catch(() => {});
+
+  pc = new RTCPeerConnection({
+    iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+  });
+
+  pc.onicecandidate = (e) => {
+    if (!e.candidate) return;
+    push(ref(db, `signals/${rid}/${peerId}`), {
+      from: browserId,
+      kind: "ice",
+      data: e.candidate.toJSON()
+    }).catch(() => {});
   };
 
-  if (isCaller) {
-    setupDataChannel(pc.createDataChannel("dm"));
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    await set(ref(db, `signals/${roomId}/${browserId}/sdp`), { type: "offer", sdp: offer.sdp });
+  pc.ontrack = (e) => {
+    if (e.streams?.[0]) {
+      remoteVid.srcObject = e.streams[0];
+      dmMedia.classList.add("active");
+    }
+  };
+
+  if (isInitiator) {
+    bindDataChannel(pc.createDataChannel("dm"));
+    pc.createOffer()
+      .then((offer) => pc.setLocalDescription(offer).then(() => offer))
+      .then((offer) => push(ref(db, `signals/${rid}/${peerId}`), {
+        from: browserId,
+        kind: "sdp",
+        data: { type: offer.type, sdp: offer.sdp }
+      }))
+      .catch(() => {});
   } else {
-    pc.ondatachannel = (ev) => setupDataChannel(ev.channel);
+    pc.ondatachannel = (e) => bindDataChannel(e.channel);
   }
 
-  sigUnsub = onValue(sigRef, async (snap) => {
-    if (!snap.exists() || !pc) return;
-    const data = snap.val();
-    const other = data[peerId];
-    if (!other) return;
-
-    if (other.sdp && !seenSigKeys.has("sdp_" + other.sdp.type)) {
-      seenSigKeys.add("sdp_" + other.sdp.type);
-      await pc.setRemoteDescription(new RTCSessionDescription(other.sdp));
-      if (other.sdp.type === "offer") {
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        await set(ref(db, `signals/${roomId}/${browserId}/sdp`), { type: "answer", sdp: answer.sdp });
+  if (signalUnsub) signalUnsub();
+  signalUnsub = onChildAdded(sigRoot, (bSnap) => {
+    if (bSnap.key !== browserId) return;
+    bSnap.forEach((item) => {
+      const sigKey = `${bSnap.key}:${item.key}`;
+      if (seenSignals.has(sigKey)) return;
+      seenSignals.add(sigKey);
+      const s = item.val();
+      if (!s || s.from === browserId) return;
+      if (s.kind === "sdp" && s.data) {
+        pc.setRemoteDescription(new RTCSessionDescription(s.data))
+          .then(() => s.data.type === "offer" ? pc.createAnswer() : null)
+          .then((ans) => ans ? pc.setLocalDescription(ans).then(() => ans) : null)
+          .then((ans) => ans ? push(ref(db, `signals/${rid}/${s.from}`), {
+            from: browserId,
+            kind: "sdp",
+            data: { type: ans.type, sdp: ans.sdp }
+          }) : null)
+          .catch(() => {});
+      } else if (s.kind === "ice" && s.data) {
+        pc.addIceCandidate(new RTCIceCandidate(s.data)).catch(() => {});
       }
-    }
-    if (other.ice) {
-      for (const [k, cand] of Object.entries(other.ice)) {
-        const key = "ice_" + k;
-        if (!seenSigKeys.has(key)) {
-          seenSigKeys.add(key);
-          try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch {}
-        }
-      }
-    }
+    });
   });
+}
+
+async function ensureLocalMedia(wantAudio, wantVideo) {
+  if (!localStream) {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+    localStream.getAudioTracks().forEach((t) => { t.enabled = false; });
+    localStream.getVideoTracks().forEach((t) => { t.enabled = false; });
+    localVid.srcObject = localStream;
+    if (pc) {
+      localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+    }
+  }
+  if (typeof wantAudio === "boolean") {
+    micEnabled = wantAudio;
+    localStream.getAudioTracks().forEach((t) => { t.enabled = micEnabled; });
+    btnMic.classList.toggle("ok", micEnabled);
+  }
+  if (typeof wantVideo === "boolean") {
+    camEnabled = wantVideo;
+    localStream.getVideoTracks().forEach((t) => { t.enabled = camEnabled; });
+    btnCam.classList.toggle("ok", camEnabled);
+  }
+  dmMedia.classList.add("active");
 }
 
 document.getElementById("btn-call").onclick = async () => {
-  if (!pc) return;
-  micEnabled = false; camEnabled = false;
-  btnMic.classList.remove("ok"); btnCam.classList.remove("ok");
+  if (!activePeerId) return;
   try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-    localStream.getAudioTracks().forEach((t) => (t.enabled = false));
-    localStream.getVideoTracks().forEach((t) => (t.enabled = false));
-    localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
-    localVid.srcObject = localStream;
-    dmMedia.classList.add("active");
-    const offer = await pc.createOffer();
-    await pc.setLocalDescription(offer);
-    const rid = roomIdFor(browserId, activePeerId);
-    seenSigKeys.delete("sdp_answer");
-    await set(ref(db, `signals/${rid}/${browserId}/sdp`), { type: "offer", sdp: offer.sdp });
-  } catch {}
-};
-
-btnMic.onclick = () => {
-  if (!localStream) return;
-  micEnabled = !micEnabled;
-  localStream.getAudioTracks().forEach((t) => (t.enabled = micEnabled));
-  btnMic.classList.toggle("ok", micEnabled);
-};
-
-btnCam.onclick = () => {
-  if (!localStream) return;
-  camEnabled = !camEnabled;
-  localStream.getVideoTracks().forEach((t) => (t.enabled = camEnabled));
-  btnCam.classList.toggle("ok", camEnabled);
-};
-
-function cleanupP2P(closeModal = true) {
-  if (sigUnsub) { sigUnsub(); sigUnsub = null; }
-  if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
-  if (dc) { try { dc.close(); } catch {} dc = null; }
-  if (pc) { try { pc.close(); } catch {} pc = null; }
-  remoteVid.srcObject = null; localVid.srcObject = null;
-  dmMedia.classList.remove("active");
-  if (activePeerId) {
-    remove(ref(db, `signals/${roomIdFor(browserId, activePeerId)}/${browserId}`));
-    remove(ref(db, `invites/${browserId}/${activePeerId}`));
+    await ensureLocalMedia(false, false);
+    if (pc) {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      const rid = roomIdFor(browserId, activePeerId);
+      await push(ref(db, `signals/${rid}/${activePeerId}`), {
+        from: browserId,
+        kind: "sdp",
+        data: { type: offer.type, sdp: offer.sdp }
+      });
+    }
+  } catch {
+    connDot.classList.add("err");
   }
-  activePeerId = null;
-  if (closeModal) dmModal.classList.remove("open");
-}
+};
 
-document.getElementById("btn-hangup").onclick = () => cleanupP2P(false);
-document.getElementById("btn-close-dm").onclick = () => cleanupP2P(true);
+btnMic.onclick = () => ensureLocalMedia(!micEnabled, camEnabled).catch(() => {});
+btnCam.onclick = () => ensureLocalMedia(micEnabled, !camEnabled).catch(() => {});
 
 const dmText = document.getElementById("dm-text");
 function sendDMText() {
-  const v = dmText.value.trim();
-  if (!v || !dc || dc.readyState !== "open") return;
-  dc.send(JSON.stringify({ type: "text", data: v }));
-  appendChatMsg(dmMsgs, { type: "text", data: v }, true);
+  const txt = dmText.value.trim();
+  if (!txt) return;
   dmText.value = "";
+  const msg = { type: "text", text: txt, at: Date.now() };
+  appendChatMsg(dmMessages, msg, true);
+  if (dc && dc.readyState === "open") dc.send(JSON.stringify(msg));
 }
 document.getElementById("dm-send").onclick = sendDMText;
 dmText.addEventListener("keydown", (e) => { if (e.key === "Enter") sendDMText(); });
 
-document.getElementById("dm-file").addEventListener("change", async (e) => {
-  const file = e.target.files?.[0];
-  if (!file || !dc || dc.readyState !== "open") return;
-  const CHUNK = 32768;
-  dc.send(JSON.stringify({ type: "file-meta", name: file.name, mime: file.type, size: file.size }));
-  let offset = 0;
-  while (offset < file.size) {
-    const buf = await file.slice(offset, offset + CHUNK).arrayBuffer();
-    while (dc.bufferedAmount > 1048576) await new Promise((r) => setTimeout(r, 30));
-    dc.send(buf);
-    offset += buf.byteLength;
-  }
-  dc.send(JSON.stringify({ type: "file-end" }));
-  const url = URL.createObjectURL(file);
-  const kind = (file.type || "").startsWith("video/") ? "video" : "file";
-  appendChatMsg(dmMsgs, { type: kind, data: url, name: file.name }, true);
-  e.target.value = "";
-});
+const dmFile = document.getElementById("dm-file");
+dmFile.onchange = async () => {
+  const file = dmFile.files?.[0];
+  dmFile.value = "";
+  if (!file) return;
+  try {
+    const data = await fileToDataURL(file, 2_000_000);
+    const kind = file.type.startsWith("video/") ? "video" : file.type.startsWith("image/") ? "image" : "file";
+    const msg = { type: kind, data, name: file.name, at: Date.now() };
+    appendChatMsg(dmMessages, msg, true);
+    if (dc && dc.readyState === "open") dc.send(JSON.stringify(msg));
+  } catch {}
+};
 </script>
 </body>
 </html>
