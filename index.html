@@ -251,30 +251,39 @@ window.addEventListener('error', (e) => {
   showError(`ERR:${(e.message || 'RUNTIME').slice(0, 28)}`);
 });
 
+function getBrowserId() {
+  try {
+    let id = localStorage.getItem('colt_uid5');
+    if (!id || id.length !== 5) {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      id = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+      localStorage.setItem('colt_uid5', id);
+    }
+    return id;
+  } catch {
+    return 'COLT1';
+  }
+}
+const MY_ID = getBrowserId();
+document.getElementById('my-id').textContent = `#${MY_ID}`;
+
 let db = null;
 try {
-  if (!firebaseConfig.apiKey || firebaseConfig.apiKey === 'API_KEY') {
-    throw new Error('CFG_API_KEY');
+  if (typeof firebase === 'undefined') {
+    throw new Error('SDK_BLOCKED');
   }
-  firebase.initializeApp(firebaseConfig);
-  db = firebase.database();
-  setConnState('wait');
+  if (!firebaseConfig.apiKey || firebaseConfig.apiKey === 'API_KEY') {
+    setConnState('err');
+    showError('CFG_API_KEY');
+  } else {
+    const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(firebaseConfig);
+    db = firebase.database(app);
+    setConnState('wait');
+  }
 } catch (err) {
   setConnState('err');
   showError(err.message || 'INIT_ERR');
 }
-
-function getBrowserId() {
-  let id = localStorage.getItem('colt_uid5');
-  if (!id || id.length !== 5) {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    id = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    localStorage.setItem('colt_uid5', id);
-  }
-  return id;
-}
-const MY_ID = getBrowserId();
-document.getElementById('my-id').textContent = `#${MY_ID}`;
 
 if (db) {
   const presenceRef = db.ref('presence/' + MY_ID);
@@ -313,10 +322,12 @@ function applyTransform() {
   canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
 }
 function resetView() {
-  scale = Math.min(window.innerWidth / WORLD_W, window.innerHeight / WORLD_H, 1);
+  const vw = window.innerWidth || 360;
+  const vh = window.innerHeight || 640;
+  scale = Math.min(vw / WORLD_W, vh / WORLD_H, 1);
   if (scale < 0.4) scale = 0.5;
-  panX = (window.innerWidth - WORLD_W * scale) / 2;
-  panY = (window.innerHeight - WORLD_H * scale) / 2;
+  panX = (vw - WORLD_W * scale) / 2;
+  panY = (vh - WORLD_H * scale) / 2;
   applyTransform();
 }
 resetView();
