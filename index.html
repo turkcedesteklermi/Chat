@@ -56,13 +56,17 @@
       width: 9px;
       height: 9px;
       border-radius: 50%;
-      background: #e74c3c;
-      box-shadow: 0 0 8px rgba(231, 76, 60, 0.8);
+      background: #f1c40f;
+      box-shadow: 0 0 8px rgba(241, 196, 15, 0.85);
       transition: background 0.25s, box-shadow 0.25s;
     }
     .dot.ok {
       background: #2ecc71;
-      box-shadow: 0 0 10px rgba(46, 204, 113, 0.9);
+      box-shadow: 0 0 10px rgba(46, 204, 113, 0.95);
+    }
+    .dot.err {
+      background: #e74c3c;
+      box-shadow: 0 0 10px rgba(231, 76, 60, 0.95);
     }
 
     .toolbar {
@@ -238,7 +242,7 @@
     const firebaseConfig = {
       apiKey: "AIzaSyBS8e_XrMJ4-cqqZau0p-5JisISe8sCZdM",
       authDomain: "chat-2de91.firebaseapp.com",
-      databaseURL: "https://chat-2de91-default-rtdb.firebaseio.com",
+      databaseURL: "https://chat-2de91-default-rtdb.asia-southeast1.firebasedatabase.app",
       projectId: "chat-2de91",
       storageBucket: "chat-2de91.firebasestorage.app",
       messagingSenderId: "1004569074337",
@@ -264,13 +268,19 @@
 
     const committedStrokes = [];
     const committedIds = new Set();
-    const liveStrokes = new Map(); // uid -> stroke object
+    const liveStrokes = new Map();
     const activePointers = new Map();
     let currentStroke = null;
     let lastLivePush = 0;
     let isPanning = false;
     let lastPinchDist = 0;
     let lastPanMid = null;
+
+    function setDotState(state) {
+      statusDot.classList.remove('ok', 'err');
+      if (state === 'ok') statusDot.classList.add('ok');
+      else if (state === 'err') statusDot.classList.add('err');
+    }
 
     function resize() {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -332,20 +342,18 @@
 
       db.ref('.info/connected').on('value', (snap) => {
         const connected = snap.val() === true;
-        statusDot.classList.toggle('ok', connected);
+        setDotState(connected ? 'ok' : '');
         if (connected) {
           const pRef = db.ref('presence/' + MY_ID);
           pRef.onDisconnect().remove();
           pRef.set(firebase.database.ServerValue.TIMESTAMP).catch(() => {});
-
-          const liveRef = db.ref('strokes_live/' + MY_ID);
-          liveRef.onDisconnect().remove();
+          db.ref('strokes_live/' + MY_ID).onDisconnect().remove();
         }
       });
 
       db.ref('presence').on('value', (snap) => {
         onlineCountEl.textContent = Math.max(1, snap.numChildren());
-      });
+      }, () => setDotState('err'));
 
       db.ref('strokes').limitToLast(2000).on('child_added', (snap) => {
         const s = snap.val();
@@ -359,7 +367,7 @@
           liveStrokes.delete(s.u);
         }
         render();
-      });
+      }, () => setDotState('err'));
 
       db.ref('strokes_live').on('value', (snap) => {
         const val = snap.val() || {};
@@ -374,7 +382,7 @@
         render();
       });
     } catch (_) {
-      statusDot.classList.remove('ok');
+      setDotState('err');
     }
 
     function syncLiveStroke(force = false) {
@@ -393,7 +401,7 @@
         p: pts,
         u: MY_ID,
         t: now
-      }).catch(() => {});
+      }).catch(() => setDotState('err'));
     }
 
     function commitStroke(s) {
@@ -408,7 +416,7 @@
           e: s.e ? 1 : 0,
           p: s.p,
           u: MY_ID
-        }).catch(() => {});
+        }).catch(() => setDotState('err'));
         db.ref('strokes_live/' + MY_ID).remove().catch(() => {});
       }
       render();
@@ -563,7 +571,7 @@
         msgMap.clear();
         snap.forEach((child) => { msgMap.set(child.key, child.val()); });
         renderMessages();
-      });
+      }, () => setDotState('err'));
     }
 
     function sendMessage(type, data) {
@@ -573,7 +581,7 @@
         t: Date.now(),
         type,
         data
-      }).catch(() => {});
+      }).catch(() => setDotState('err'));
     }
 
     sendBtn.onclick = () => {
